@@ -25,6 +25,7 @@ test('všech 12 cestujících projde celou cestu a letadlo odletí', () => {
   for (const stages of seen.values()) expect(stages).toEqual([0, 1, 2, 3, 4])
   expect(w.stats.boarded).toBe(12)
   expect(w.boxes.count).toBe(0)
+  expect(w.reputation).toBe(12)
   expect(audit(sim)).toEqual([])
 })
 

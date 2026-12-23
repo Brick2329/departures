@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite } from 'pixi.js'
+import { airlines } from '../data/airlines.ts'
 import type { GameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
 import { DX, DY } from '../sim/world/geometry.ts'
@@ -6,6 +7,7 @@ import { NAMES } from '../ui/names.ts'
 import { loadColor } from '../ui/load.ts'
 import type { MapObject, ObjectStatus } from '../worker/protocol.ts'
 import { labelTexture } from './atlas.ts'
+import { logoPoints } from './logo.ts'
 import { COLORS, TILE } from './theme.ts'
 
 const BELT_PARTS: Kind[] = ['belt', 'merger', 'splitter', 'crossing']
@@ -50,6 +52,7 @@ export class MapLayer {
       const b = bounds(o, data.map.width)
       this.boxes.set(o.id, { o, b })
       drawObject(g, o.kind, o.rot, b)
+      drawAirline(g, o, b)
       if (!o.usable) g.rect(b.x + 3, b.y + 3, b.w - 6, b.h - 6).stroke({ color: COLORS.jam, width: 4 })
       // Pásové díly poznáš podle šipek, popisek by je zakryl.
       if (!BELT_PARTS.includes(o.kind)) this.label(o.kind === 'gate' ? `Gate ${++gates}` : NAMES[o.kind], o.kind, b)
@@ -81,7 +84,9 @@ export class MapLayer {
       const belt = BELT_PARTS.includes(o.kind)
       if (overlay && o.kind !== 'entrance') {
         const color = loadColor(st)
-        if (color !== null) g.rect(b.x + 2, b.y + 2, b.w - 4, b.h - 4).fill({ color, alpha: belt ? 0.45 : 0.6 })
+        // Pruh společnosti na gatu musí zůstat ve své barvě.
+        const top = o.kind === 'gate' ? 36 : 2
+        if (color !== null) g.rect(b.x + 2, b.y + top, b.w - 4, b.h - top - 2).fill({ color, alpha: belt ? 0.45 : 0.6 })
       }
       if (o.kind === 'returns') {
         // Barva varuje, když zásoba dochází.
@@ -161,6 +166,37 @@ export function chevron(g: Graphics, x: number, y: number, dir: number, size: nu
     .stroke({ color, width: 4, alpha })
 }
 
+/** Barva a znak společnosti na přepážce, gatu a nakládce, u rozdělovače směr filtru. */
+function drawAirline(g: Graphics, o: MapObject, b: Box): void {
+  const a = airlines[o.kind === 'splitter' ? o.filter : o.airline]
+  if (!a) return
+  if (o.kind === 'splitter') {
+    const dir = (o.rot + [0, 1, 3][o.filterOut]) % 4
+    const x = b.x + b.w / 2 + DX[dir] * 18
+    const y = b.y + b.h / 2 + DY[dir] * 18
+    g.circle(x, y, 13).fill(a.color).poly(logoPoints(a.logo, x, y, 7)).fill(0xffffff)
+    return
+  }
+  if (o.kind === 'gate') {
+    g.roundRect(b.x + 2, b.y + 2, b.w - 4, 34, 6).fill(a.color)
+    g.poly(logoPoints(a.logo, b.x + b.w / 2, b.y + 19, 11)).fill(0xffffff)
+    return
+  }
+  // Znak leží v rohu, prostředkem jede pás nebo vede popisek.
+  const x = b.x + b.w - 15
+  const y = b.y + 15
+  g.roundRect(x - 11, y - 11, 22, 22, 5).fill(a.color).poly(logoPoints(a.logo, x, y, 7)).fill(0xffffff)
+  g.rect(b.x + 3, b.y + b.h - 8, b.w - 6, 5).fill(a.color)
+}
+
+/** Obdélník, který by přidala parcela na dané straně. */
+export function landRect(data: GameData, dir: number): Box {
+  const { width, height } = data.map
+  const { rows, cols } = data.land
+  const b = dir === 0 ? [width, 0, cols, height] : dir === 1 ? [0, height, width, rows] : dir === 2 ? [-cols, 0, cols, height] : [0, -rows, width, rows]
+  return { x: b[0] * TILE, y: b[1] * TILE, w: b[2] * TILE, h: b[3] * TILE }
+}
+
 function drawObject(g: Graphics, kind: Kind, rot: number, b: Box): void {
   const cx = b.x + b.w / 2
   const cy = b.y + b.h / 2
@@ -178,11 +214,11 @@ function drawObject(g: Graphics, kind: Kind, rot: number, b: Box): void {
     return
   }
   g.roundRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4, 6).fill(COLORS.object).stroke({ color: COLORS.edge, width: 2 })
-  if (kind === 'xray' || kind === 'deposit' || kind === 'reclaim') {
+  if (kind === 'xray' || kind === 'deposit' || kind === 'reclaim' || kind === 'tunnel' || kind === 'loader') {
     if (rot % 2 === 0) g.rect(b.x + 2, cy - 14, b.w - 4, 32)
     else g.rect(cx - 14, b.y + 2, 32, b.h - 4)
     g.fill(COLORS.belt)
-    const at = kind === 'reclaim' ? -1 : 1
+    const at = kind === 'reclaim' || kind === 'loader' ? -1 : 1
     chevron(g, cx + DX[rot] * at * (b.w / 2 - 16), cy + DY[rot] * at * (b.h / 2 - 16), rot, 8, COLORS.arrow)
   } else if (kind === 'entrance' || kind === 'frame') {
     chevron(g, cx, cy + 12, rot, 9, COLORS.text)

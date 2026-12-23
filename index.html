@@ -9,15 +9,22 @@
   <body>
     <main id="stage"></main>
     <header id="top"></header>
-    <aside id="guide" class="panel"></aside>
+    <aside id="left">
+      <section id="guide" class="panel"></section>
+      <section id="contracts" class="panel" hidden></section>
+      <section id="land" class="panel" hidden></section>
+      <section id="menu" class="panel" hidden></section>
+    </aside>
     <aside id="side">
       <section id="board"></section>
       <section id="load" class="panel" hidden></section>
       <section id="inspector" class="panel" hidden></section>
     </aside>
-    <div id="hint"></div>
-    <div id="notice" role="status"></div>
-    <nav id="tools" aria-label="Stavění"></nav>
+    <footer id="bottom">
+      <div id="notice" role="status"></div>
+      <div id="hint"></div>
+      <nav id="tools" aria-label="Stavění"></nav>
+    </footer>
     <section id="debug" class="panel" hidden></section>
     <script type="module" src="/src/main.ts"></script>
   </body>

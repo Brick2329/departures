@@ -1,5 +1,5 @@
 import { advance, glide, leave } from '../people/people.ts'
-import { boxOf, Loc, record, Stage, State, type World } from '../state.ts'
+import { boxOf, Loc, record, Stage, State, toTicks, type World } from '../state.ts'
 
 /** Posouvá fronty a posílá lidi z čela na volná místa obsluhy. */
 export function updateQueues(w: World): void {
@@ -34,7 +34,13 @@ export function finishService(w: World, i: number): void {
   const o = w.objects.get(p.station[i])!
   record(o.log, w.tick)
   if (o.kind === 'counter') {
-    advance(w, i, Stage.DEPOSIT)
+    const bag = p.bag[i]
+    if (bag < 0) { advance(w, i, Stage.DEPOSIT); return }
+    w.boxes.f.loc[bag] = Loc.PENDING
+    w.boxes.f.ref[bag] = o.id
+    o.pending.push(bag)
+    p.bag[i] = -1
+    p.state[i] = State.UNLOAD
   } else if (o.kind === 'deposit') {
     const b = w.boxes.f
     for (let k = 0; k < p.boxes[i]; k++) {
@@ -48,5 +54,21 @@ export function finishService(w: World, i: number): void {
   } else {
     leave(w, i)
     advance(w, i, Stage.RECLAIM)
+  }
+}
+
+/** Nakládka předá kufr letadlu. Počítá se letu, ke kterému patří. */
+export function updateLoaders(w: World): void {
+  const c = w.cells
+  const ticks = toTicks(w.data.objects.loader.seconds)
+  for (const o of w.ofKind('loader')) {
+    const cell = o.cell + o.tiles.length - 1
+    const bag = c.item[cell]
+    if (!o.usable || bag < 0 || c.prog[cell] < ticks) continue
+    c.item[cell] = -1
+    const f = w.flights.get(w.boxes.f.flight[bag])
+    if (f) f.loaded++
+    w.boxes.remove(bag)
+    record(o.log, w.tick)
   }
 }

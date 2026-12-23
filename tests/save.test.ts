@@ -1,0 +1,98 @@
+import { expect, test } from 'vitest'
+import { makeContract } from '../src/data/contracts.ts'
+import { basicLine, branchedLine } from '../src/data/layouts.ts'
+import type { Kind } from '../src/data/objects.ts'
+import { Rng } from '../src/sim/rng.ts'
+import { deserialize, SaveError, serialize } from '../src/sim/save.ts'
+import { Sim } from '../src/sim/sim.ts'
+import { audit } from './helpers.ts'
+
+test('načtená hra pokračuje přesně stejně jako původní', () => {
+  for (const when of [0, 333, 1777, 4801]) {
+    const sim = new Sim({ seed: when, sandbox: false })
+    const ids = sim.build(branchedLine)
+    sim.step(when)
+    const copy = Sim.from(deserialize(serialize(sim.world)))
+    expect(copy.hash()).toBe(sim.hash())
+    for (const s of [sim, copy]) {
+      s.step(2500)
+      s.execute({ type: 'remove', id: ids[7] })
+      s.step(300)
+      s.build([branchedLine[7]])
+      s.step(4000)
+    }
+    expect(copy.hash()).toBe(sim.hash())
+    expect(audit(copy)).toEqual([])
+  }
+})
+
+test('hodina hry s načtením každých 10 minut dopadne stejně jako bez něj a vydělá', () => {
+  const play = (reload: boolean) => {
+    let sim = new Sim({ seed: 11, sandbox: false })
+    sim.build(basicLine)
+    const start = sim.world.money
+    for (let part = 0; part < 6; part++) {
+      sim.step(12_000)
+      const offer = sim.world.offers.find((c) => c.airline === 0)
+      if (part === 2 && offer) sim.execute({ type: 'accept', id: offer.id })
+      if (reload) sim = Sim.from(deserialize(serialize(sim.world)))
+    }
+    expect(audit(sim)).toEqual([])
+    expect(sim.world.money).toBeGreaterThan(start + 40_000)
+    expect(sim.world.wagesPaid).toBe(6 * sim.world.wagesPerDay)
+    return sim.hash()
+  }
+  expect(play(true)).toBe(play(false))
+})
+
+test('poškozené, cizí a novější soubory odmítne', () => {
+  const good = serialize(new Sim().world)
+  for (const bad of ['', 'ahoj', '{}', 'null', '[]', '{"format":"departures","version":1}', '{"format":"departures","version":1,"world":{}}', good.replace('"version":1', '"version":99'), good.slice(0, -50)]) {
+    expect(() => deserialize(bad)).toThrow(SaveError)
+  }
+  expect(deserialize(good).tick).toBe(0)
+})
+
+test('hodnotu, kterou starší uložená hra nezná, doplní', () => {
+  const file = JSON.parse(serialize(new Sim().world)) as { world: { data: Record<string, unknown> } }
+  delete file.world.data.trayPrice
+  expect(deserialize(JSON.stringify(file)).data.trayPrice).toBe(100)
+})
+
+test.each(Array.from({ length: 24 }, (_, i) => i + 1))('náhodná hra se třemi společnostmi, seed %i', (seed) => {
+  let sim = new Sim({ seed, contracts: [0, 1, 2].map((a) => makeContract('regional', a, { bagShare: 60 })) })
+  sim.build(seed % 2 ? basicLine : branchedLine)
+  const rng = new Rng(seed * 104729)
+  const kinds = Object.keys(sim.world.data.objects) as Kind[]
+  for (let n = 0; n < 220; n++) {
+    sim.step(rng.int(1, 60))
+    const w = sim.world
+    const ids = [...w.objects.keys()]
+    const id = ids.length ? ids[rng.int(0, ids.length - 1)] : 0
+    const x = rng.int(0, w.width - 1)
+    const y = rng.int(0, w.height - 1)
+    const roll = rng.int(0, 19)
+    if (roll < 9) sim.execute({ type: 'place', kind: kinds[rng.int(0, kinds.length - 1)], x, y, rot: rng.int(0, 3) })
+    else if (roll < 12) sim.execute({ type: 'move', id, x, y, rot: rng.int(0, 3) })
+    else if (roll < 14) sim.execute({ type: 'remove', id })
+    else if (roll < 17) sim.execute({ type: 'assign', id, airline: rng.int(0, 2) })
+    else if (roll < 18) sim.execute({ type: 'filter', id, airline: rng.int(-1, 2), out: rng.int(0, 2) })
+    else if (roll < 19 && w.parcels < 4) sim.execute({ type: 'expand', dir: rng.int(0, 3) })
+    else sim = Sim.from(deserialize(serialize(w)))
+    expect(audit(sim)).toEqual([])
+  }
+  // Nová linka musí postupně odbavit každého, kdo na letišti zůstal.
+  const w = sim.world
+  w.contracts = []
+  for (const id of [...w.objects.keys()]) sim.execute({ type: 'remove', id })
+  const ids = sim.build(basicLine.map(([k, x, y, r, f]) => [k, x + w.originX, y + w.originY, r, f]))
+  // Společnosti se u jediné přepážky střídají: lidé bez ní drží vchod i ostatním.
+  for (let round = 0; round < 60 && w.flights.size > 0; round++) {
+    for (const kind of ['counter', 'gate'] as Kind[]) sim.execute({ type: 'assign', id: ids[basicLine.findIndex(([k]) => k === kind)], airline: round % 3 })
+    sim.step(4000)
+  }
+  expect(w.flights.size).toBe(0)
+  expect(w.people.count).toBe(0)
+  expect(w.boxes.count).toBe(0)
+  expect(audit(sim)).toEqual([])
+})

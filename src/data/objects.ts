@@ -1,7 +1,7 @@
 /** Vlastnosti objektů. Rozměry v polích, časy v sekundách simulace při rychlosti 1×. */
 export type Kind =
   | 'entrance' | 'counter' | 'deposit' | 'belt' | 'xray' | 'frame'
-  | 'reclaim' | 'gate' | 'merger' | 'splitter' | 'crossing' | 'returns'
+  | 'reclaim' | 'gate' | 'merger' | 'splitter' | 'crossing' | 'returns' | 'tunnel' | 'loader'
 
 export interface ObjectDef {
   /** Délka ve směru objektu (u pásových objektů ve směru pásu). */
@@ -20,22 +20,30 @@ export interface ObjectDef {
   staff: number
   /** Mzda jednoho zaměstnance za herní den (Kč). */
   wage: number
+  /** Pořizovací cena (Kč). Bourání ji vrátí celou. */
+  price: number
+  /** Odemkne se, až hráč přijme kontrakt druhé společnosti. */
+  locked?: boolean
 }
 
 export const objects: Record<Kind, ObjectDef> = {
   // U vstupu `queue` znamená, kolik lidí smí stát uvnitř bez cíle. Ostatní čekají venku.
-  entrance: { length: 1, width: 1, zone: 'public', seconds: 0, slots: 0, queue: 4, staff: 0, wage: 0 },
-  counter: { length: 2, width: 1, zone: 'public', seconds: 8, slots: 1, queue: 8, staff: 1, wage: 900 },
-  deposit: { length: 2, width: 1, zone: 'public', seconds: 10, slots: 2, queue: 8, staff: 0, wage: 0 },
-  belt: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0 },
-  xray: { length: 3, width: 1, zone: 'wall', seconds: 6, slots: 0, queue: 0, staff: 1, wage: 1100 },
-  frame: { length: 1, width: 1, zone: 'wall', seconds: 2, slots: 1, queue: 8, staff: 1, wage: 1000 },
-  reclaim: { length: 2, width: 1, zone: 'secure', seconds: 8, slots: 2, queue: 8, staff: 0, wage: 0 },
+  entrance: { length: 1, width: 1, zone: 'public', seconds: 0, slots: 0, queue: 4, staff: 0, wage: 0, price: 500 },
+  counter: { length: 2, width: 1, zone: 'public', seconds: 8, slots: 1, queue: 8, staff: 1, wage: 900, price: 1500 },
+  deposit: { length: 2, width: 1, zone: 'public', seconds: 10, slots: 2, queue: 8, staff: 0, wage: 0, price: 1000 },
+  belt: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 50 },
+  xray: { length: 3, width: 1, zone: 'wall', seconds: 6, slots: 0, queue: 0, staff: 1, wage: 1100, price: 5000 },
+  frame: { length: 1, width: 1, zone: 'wall', seconds: 2, slots: 1, queue: 8, staff: 1, wage: 1000, price: 3000 },
+  reclaim: { length: 2, width: 1, zone: 'secure', seconds: 8, slots: 2, queue: 8, staff: 0, wage: 0, price: 1000 },
   // U gatu je `seconds` nástup jednoho cestujícího. Čekajících není omezený počet.
-  gate: { length: 4, width: 3, zone: 'secure', seconds: 1, slots: 0, queue: 0, staff: 1, wage: 900 },
-  merger: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0 },
-  splitter: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0 },
-  crossing: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0 },
+  gate: { length: 4, width: 3, zone: 'secure', seconds: 1, slots: 0, queue: 0, staff: 1, wage: 900, price: 6000 },
+  merger: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 300, locked: true },
+  splitter: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 400, locked: true },
+  crossing: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 200, locked: true },
   // Zásoba boxů u odkládání. Zaměstnanec je nosič, který je vozí zpátky z vyzvednutí.
-  returns: { length: 1, width: 1, zone: 'public', seconds: 0, slots: 0, queue: 0, staff: 1, wage: 700 },
+  returns: { length: 1, width: 1, zone: 'public', seconds: 0, slots: 0, queue: 0, staff: 1, wage: 700, price: 600 },
+  // Průchod ve stěně pro odbavené kufry. První pole je venku, druhé ve stěně.
+  tunnel: { length: 2, width: 1, zone: 'wall', seconds: 4, slots: 0, queue: 0, staff: 0, wage: 0, price: 2500 },
+  // Nakládá kufry do letadla. Patří ke gatu, u kterého stojí.
+  loader: { length: 2, width: 1, zone: 'secure', seconds: 3, slots: 0, queue: 0, staff: 1, wage: 800, price: 1200 },
 }

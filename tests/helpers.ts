@@ -50,7 +50,22 @@ export function audit(sim: Sim): string[] {
       if (b.loc[box] === Loc.ZONE) check(ref?.kind === 'reclaim', `box ${box} není ve vyzvednutí`)
     }
   }
-  check(boxes === w.boxes.count, 'nesedí počet boxů')
+  // Kufry existují, dokud je nakládka nepředá letu.
+  let bags = 0
+  for (let i = 0; i < w.boxes.hi; i++) {
+    if (!b.alive[i] || b.kind[i] !== 1) continue
+    bags++
+    const f = w.flights.get(b.flight[i])
+    check(f?.airline === b.airline[i], `kufr ${i} nemá svůj let`)
+    if (b.loc[i] === Loc.BELT) check(w.cells.item[b.ref[i]] === i, `kufr ${i} není na pásu`)
+    else if (b.loc[i] === Loc.PENDING) check(w.objects.get(b.ref[i])?.pending.includes(i) ?? false, `kufr ${i} není ve stanici`)
+    else if (b.loc[i] === Loc.CARRIED) check([...Array(w.people.hi).keys()].some((k) => p.alive[k] && p.bag[k] === i), `kufr ${i} nikdo nenese`)
+    else check(b.loc[i] === Loc.STRAY, `kufr ${i} je na špatném místě`)
+  }
+  let expected = 0
+  for (const f of w.flights.values()) expected += f.bags - f.loaded
+  check(bags === expected, `nesedí počet kufrů: ${bags} z ${expected}`)
+  check(boxes + bags === w.boxes.count, 'nesedí počet boxů')
   check(trays === w.traysTotal, `nesedí zásoba boxů: ${trays} z ${w.traysTotal}`)
   let onBelts = 0
   for (let i = 0; i < w.boxes.hi; i++) if (b.alive[i] && b.loc[i] === Loc.BELT) onBelts++

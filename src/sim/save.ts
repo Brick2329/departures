@@ -1,0 +1,113 @@
+import type { Contract } from '../data/contracts.ts'
+import { gameData, type GameData } from '../data/game.ts'
+import { makeFields, type PoolDump } from './pool.ts'
+import { CELL_KEYS, World, type Flight, type GameObject } from './state.ts'
+
+/** Zvyš s každou změnou formátu a přidej převod do `MIGRATIONS`. */
+export const SAVE_VERSION = 1
+
+/** Převod z verze (klíč) na následující. */
+const MIGRATIONS: Record<number, (world: Record<string, unknown>) => void> = {}
+
+/** Čísla a příznaky, které se ukládají beze změny. */
+const SCALARS = [
+  'tick', 'version', 'originX', 'originY', 'parcels', 'nextContractId', 'money', 'reputation', 'incomeToday', 'sortingUnlocked',
+  'nextObjectId', 'strays', 'traysTotal', 'traysLoose', 'wagesPerDay', 'wagesDue', 'wagesPaid',
+  'nextFlightId', 'nextEntrance',
+] as const satisfies readonly (keyof World)[]
+
+interface SavedWorld extends Record<(typeof SCALARS)[number], number | boolean> {
+  data: GameData
+  sandbox: boolean
+  rng: number
+  contracts: Contract[]
+  offers: Contract[]
+  objects: GameObject[]
+  people: PoolDump
+  boxes: PoolDump
+  cells: { count: number; order: number[]; fields: Record<string, number[]> }
+  flights: Flight[]
+  stats: World['stats']
+  log: number[]
+}
+
+interface SaveFile {
+  format: 'departures'
+  version: number
+  world: SavedWorld
+}
+
+export class SaveError extends Error {}
+
+export function serialize(w: World): string {
+  const fields: Record<string, number[]> = {}
+  for (const k of CELL_KEYS) fields[k] = Array.from(w.cells[k])
+  const world = {
+    data: w.data, sandbox: w.sandbox, rng: w.rng.state, contracts: w.contracts, offers: w.offers,
+    // Flow fieldy se dopočítají, neukládají se.
+    objects: [...w.objects.values()].map((o) => ({ ...o, field: null, fieldVersion: 0, staffField: null, staffFieldVersion: 0 })),
+    people: w.people.dump(), boxes: w.boxes.dump(),
+    cells: { count: w.cellCount, order: w.cellOrder, fields },
+    flights: [...w.flights.values()], stats: w.stats, log: w.log,
+  } as SavedWorld
+  for (const k of SCALARS) world[k] = w[k]
+  const file: SaveFile = { format: 'departures', version: SAVE_VERSION, world }
+  return JSON.stringify(file)
+}
+
+/** Načte uloženou hru. Poškozený nebo cizí soubor odmítne chybou `SaveError`. */
+export function deserialize(text: string): World {
+  let file: SaveFile
+  try {
+    file = JSON.parse(text) as SaveFile
+  } catch {
+    throw new SaveError('Soubor se nedá přečíst.')
+  }
+  if (file?.format !== 'departures' || typeof file.version !== 'number' || !file.world) {
+    throw new SaveError('Tohle není uložená hra Departures.')
+  }
+  if (file.version > SAVE_VERSION) throw new SaveError('Hra je uložená v novější verzi.')
+  try {
+    for (let v = file.version; v < SAVE_VERSION; v++) MIGRATIONS[v](file.world as unknown as Record<string, unknown>)
+    return restore(file.world)
+  } catch {
+    throw new SaveError('Uložená hra je poškozená.')
+  }
+}
+
+function restore(s: SavedWorld): World {
+  // Hodnoty zůstávají, jak s nimi hra začala. Chybějící doplní současná data.
+  const objects = { ...gameData.objects }
+  for (const k of Object.keys(objects) as (keyof typeof objects)[]) objects[k] = { ...objects[k], ...s.data.objects[k] }
+  const data: GameData = { ...structuredCloneJson(gameData), ...s.data, objects }
+  const { width, height, wallX } = data.map
+  if (![width, height, wallX].every((n) => Number.isInteger(n) && n > 0) || width * height > 4_000_000) throw new Error('map')
+
+  const w = new World(data, [], 0, s.sandbox)
+  w.rng.state = s.rng
+  w.contracts = s.contracts
+  w.offers = s.offers
+  for (const k of SCALARS) (w as unknown as Record<string, unknown>)[k] = s[k]
+  for (const o of s.objects) {
+    if (!data.objects[o.kind] || o.tiles.some((t) => !(t >= 0 && t < width * height))) throw new Error('object')
+    w.objects.set(o.id, o)
+    const list = w.byKind.get(o.kind)
+    if (list) list.push(o)
+    else w.byKind.set(o.kind, [o])
+  }
+  w.people.load(s.people)
+  w.boxes.load(s.boxes)
+  w.cellCount = s.cells.count
+  w.cellOrder = s.cells.order
+  w.cells = makeFields(CELL_KEYS, s.cells.count)
+  for (const k of CELL_KEYS) w.cells[k].set(s.cells.fields[k])
+  for (const f of s.flights) w.flights.set(f.id, f)
+  w.stats = s.stats
+  w.log = s.log
+  w.resizeMaps()
+  return w
+}
+
+function structuredCloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}

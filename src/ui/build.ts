@@ -5,14 +5,15 @@ import { checkPlacement, type BuildError, type Command } from '../sim/world/buil
 import { accessTiles, footprint, side } from '../sim/world/geometry.ts'
 import type { GameData } from '../data/game.ts'
 import type { MapObject } from '../worker/protocol.ts'
-import { button, byId } from './dom.ts'
-import { NAMES } from './names.ts'
+import { button, byId, el } from './dom.ts'
+import { czk, NAMES } from './names.ts'
 
 type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kind } | { type: 'move'; id: number }
 
 const KINDS: [Kind, string][] = [
   ['entrance', '1'], ['counter', '2'], ['deposit', '3'], ['belt', '4'], ['xray', '5'], ['frame', '6'],
   ['reclaim', '7'], ['gate', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'], ['returns', '='],
+  ['tunnel', 'T'], ['loader', 'N'],
 ]
 
 interface Hooks {
@@ -21,6 +22,9 @@ interface Hooks {
   reject: (e: BuildError) => void
   togglePause: () => void
   toggleOverlay: () => void
+  toggleContracts: () => void
+  /** Klepnutí na zamčenou stavbu. */
+  locked: () => void
 }
 
 /** Stavění myší a klávesami. Platnost ověřuje stejným pravidlem jako simulace. */
@@ -36,6 +40,11 @@ export class Builder {
   /** Pole tažené trasy pásu. */
   private path: { x: number; y: number }[] | null = null
   private drag: { x: number; y: number; moved: boolean; button: number } | null = null
+  /** Peníze a odemčení, podle kterých se lišta zašedí. */
+  private money = 0
+  private free = false
+  private sorting = false
+  private hint = ''
   private readonly buttons = new Map<string, HTMLButtonElement>()
   private readonly view: View
   private readonly hooks: Hooks
@@ -45,7 +54,8 @@ export class Builder {
     this.hooks = hooks
     const add = (key: string, label: string, hint: string, tool: Tool) => {
       const b = button(label, () => this.use(tool))
-      b.append(Object.assign(document.createElement('kbd'), { textContent: hint }))
+      b.append(el('kbd', {}, hint))
+      if (tool.type === 'build') b.append(el('small', {}))
       this.buttons.set(key, b)
       byId('tools').append(b)
     }
@@ -58,24 +68,52 @@ export class Builder {
 
   setMap(data: GameData, list: MapObject[]): void {
     this.objects = new Map(list.map((o) => [o.id, o]))
-    this.mirror = new World(data, [], 0)
+    this.mirror = new World({ ...data, map: { ...data.map } }, [], 0)
     for (const o of list) for (const t of o.tiles) { this.mirror.objectAt[t] = o.id; this.mirror.walkable[t] = 0 }
     if (!this.objects.has(this.selected)) this.pick(0)
+    this.showFunds(this.money, this.free, this.sorting)
     if (this.tool.type === 'move' && !this.objects.has(this.tool.id)) this.use({ type: 'select' })
     this.draw()
   }
 
+  /** Ceny a zámky v liště. */
+  setFunds(money: number, free: boolean, sorting: boolean): void {
+    if (this.money !== money || this.free !== free || this.sorting !== sorting) this.showFunds(money, free, sorting)
+  }
+
+  private showFunds(money: number, free: boolean, sorting: boolean): void {
+    this.money = money
+    this.free = free
+    this.sorting = sorting
+    for (const [kind] of KINDS) {
+      const b = this.buttons.get(kind)!
+      const def = this.mirror.data.objects[kind]
+      const locked = this.isLocked(kind)
+      b.classList.toggle('locked', locked)
+      b.classList.toggle('poor', !locked && !free && money < def.price)
+      b.title = locked ? 'Odemkne se s kontraktem druhé společnosti' : def.wage ? `Mzda ${czk(def.wage * def.staff)} za den` : ''
+      b.querySelector('small')!.textContent = locked ? 'zamčeno' : free ? 'zdarma' : czk(def.price)
+    }
+    this.draw()
+  }
+
+  private isLocked(kind: Kind): boolean {
+    return !this.free && !this.sorting && this.mirror.data.objects[kind].locked === true
+  }
+
   use(tool: Tool): void {
+    if (tool.type === 'build' && this.mirror && this.isLocked(tool.kind)) return this.hooks.locked()
     this.tool = tool
     this.path = null
     if (tool.type === 'build' || tool.type === 'remove') this.pick(0)
     const active = tool.type === 'build' ? tool.kind : tool.type
     for (const [key, b] of this.buttons) b.setAttribute('aria-pressed', String(key === active))
     const wall = tool.type === 'build' && this.mirror?.data.objects[tool.kind].zone === 'wall'
-    byId('hint').textContent = tool.type === 'remove' ? 'Klikni nebo táhni přes objekty · Esc konec'
+    this.hint = tool.type === 'remove' ? 'Klikni nebo táhni přes objekty · Esc konec'
       : tool.type === 'select' ? ''
       : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy · R otočit jeden pás · Esc konec'
       : tool.type === 'build' && tool.kind === 'returns' ? `Odkládání musí být do ${this.mirror?.data.returnRange ?? 6} polí · Esc konec`
+      : tool.type === 'build' && tool.kind === 'loader' ? `Do ${this.mirror?.data.loaderRange ?? 3} polí od gatu · R otočit · Esc konec`
       : wall ? 'Přilne ke stěně · Esc konec' : 'R otočit · F přístup z druhé strany · Esc konec'
     byId('stage').dataset.tool = tool.type === 'move' ? 'build' : tool.type
     this.draw()
@@ -118,7 +156,7 @@ export class Builder {
   /** Umístění pod kurzorem. Průchody přilnou ke stěně a nedají se otočit. */
   private spot(kind: Kind): { x: number; y: number; rot: number } {
     const def = this.mirror.data.objects[kind]
-    if (def.zone === 'wall') return { x: this.mirror.wallX - (def.length - 1) / 2, y: this.hover.y, rot: 0 }
+    if (def.zone === 'wall') return { x: this.mirror.wallX - Math.floor(def.length / 2), y: this.hover.y, rot: 0 }
     const across = this.rot % 2 === 1
     const w = across ? def.width : def.length
     const h = across ? def.length : def.width
@@ -163,16 +201,24 @@ export class Builder {
   draw(): void {
     if (!this.mirror) return
     const ghosts: Ghost[] = []
+    let price = 0
     let marked = this.objects.get(this.selected) ?? null
     const t = this.tool
     if (t.type === 'build' && t.kind === 'belt') {
-      for (const p of this.beltPlan(this.path ?? [this.hover])) ghosts.push(p.ghost)
+      for (const p of this.beltPlan(this.path ?? [this.hover])) {
+        if (p.command.type === 'place') price += this.mirror.data.objects.belt.price
+        if (!this.free && price > this.money) p.ghost.ok = false
+        ghosts.push(p.ghost)
+      }
     } else if (t.type === 'build' || t.type === 'move') {
       const kind = t.type === 'build' ? t.kind : this.objects.get(t.id)!.kind
       const s = this.spot(kind)
       const g = this.ghost(kind, s.x, s.y, s.rot, t.type === 'move' ? t.id : 0)
+      if (t.type === 'build') price = this.mirror.data.objects[kind].price
+      if (g && !this.free && price > this.money) g.ok = false
       if (g) ghosts.push(g)
     } else if (t.type === 'remove') marked = this.objectAt(this.hover.x, this.hover.y)
+    byId('hint').textContent = (price > 0 && !this.free ? `${czk(price)} · ` : '') + this.hint
     this.view.mark(ghosts, marked, t.type === 'remove')
   }
 
@@ -221,7 +267,10 @@ export class Builder {
     this.path = null
     const good = plan.filter((p) => p.ghost.ok)
     if (good.length > 0) this.hooks.send(good.map((p) => p.command))
-    if (good.length < plan.length) this.hooks.reject('wrongZone')
+    if (good.length < plan.length) {
+      const cost = plan.filter((p) => p.command.type === 'place').length * this.mirror.data.objects.belt.price
+      this.hooks.reject(!this.free && cost > this.money ? 'noMoney' : 'wrongZone')
+    }
   }
 
   private listen(): void {
@@ -285,6 +334,7 @@ export class Builder {
       else if (e.code === 'Space') { if (!e.repeat) this.hooks.togglePause() }
       else if (e.key === 'Escape') { this.use({ type: 'select' }); this.pick(0) }
       else if (e.code === 'KeyQ') this.hooks.toggleOverlay()
+      else if (e.code === 'KeyK') this.hooks.toggleContracts()
       else if (e.code === 'KeyR') this.rotate()
       else if (e.code === 'KeyF') { this.flip = !this.flip; this.draw() }
       else if (e.code === 'KeyM') this.startMove()
@@ -301,5 +351,6 @@ export class Builder {
 function digit(e: KeyboardEvent): string {
   if (/^(Digit|Numpad)\d$/.test(e.code)) return e.code.slice(-1)
   if (e.code === 'Equal') return '='
+  if (e.code === 'KeyT' || e.code === 'KeyN') return e.code.slice(-1)
   return e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : ''
 }

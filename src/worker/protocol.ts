@@ -1,15 +1,21 @@
-import type { Contract, GameData } from '../data/game.ts'
+import type { Contract } from '../data/contracts.ts'
+import type { GameData } from '../data/game.ts'
 import type { Placement } from '../data/layouts.ts'
 import type { Kind } from '../data/objects.ts'
 import type { Blocker } from '../sim/sim.ts'
-import type { Issue } from '../sim/state.ts'
+import type { Departure, Issue } from '../sim/state.ts'
 import type { BuildError, Command } from '../sim/world/build.ts'
 
 /** Jak často chodí snímky (ms). Odpovídá jednomu tiku při rychlosti 1×. */
 export const FRAME_MS = 50
 
 export type ToWorker =
-  | { type: 'start'; seed: number; data: GameData; contracts: Contract[]; layout: Placement[]; warmup: number }
+  | { type: 'start'; seed: number; data: GameData; contracts: Contract[]; layout: Placement[]; warmup: number; sandbox: boolean; persist: boolean }
+  /** Načte uloženou hru. Když žádná není, začne novou. */
+  | { type: 'resume' }
+  | { type: 'save' }
+  | { type: 'export' }
+  | { type: 'import'; text: string }
   | { type: 'commands'; list: Command[] }
   /** 0 = pauza. */
   | { type: 'speed'; value: number }
@@ -29,6 +35,11 @@ export interface MapObject {
   chain: number[]
   usable: boolean
   issue: Issue
+  airline: number
+  filter: number
+  filterOut: number
+  /** Přepážka: vede od ní pás kufrů až k nakládce její společnosti. */
+  bags: boolean
 }
 
 /** Průběžný stav objektu pro přehled vytížení. */
@@ -43,10 +54,12 @@ export interface ObjectStatus {
 
 export interface FlightInfo {
   id: number
-  airline: string
+  airline: number
   gate: number
   total: number
   boarded: number
+  bags: number
+  loaded: number
   inside: number
   outside: number
 }
@@ -63,6 +76,20 @@ export interface Info {
   stranded: number
   trays: { total: number; ready: number; loose: number }
   wages: { perDay: number; paid: number }
+  money: number
+  incomeToday: number
+  reputation: number
+  /** Stavění zdarma v ladicí scéně. */
+  sandbox: boolean
+  sortingUnlocked: boolean
+  contracts: Contract[]
+  offers: Contract[]
+  /** Cena parcely vpravo, dole, vlevo a nahoře. */
+  land: number[]
+  /** Odlety od posledního hlášení. */
+  departures: Departure[]
+  /** Ukládá se tahle hra sama? */
+  persist: boolean
   day: number
   status: ObjectStatus[]
   selected: { id: number; queue: number; coming: number; busy: number; perMinute: number; boxes: number } | null
@@ -71,7 +98,12 @@ export interface Info {
 }
 
 export type FromWorker =
-  | { type: 'map'; data: GameData; objects: MapObject[] }
+  | { type: 'map'; data: GameData; objects: MapObject[]; origin: { x: number; y: number } }
   | { type: 'frame'; buffer: ArrayBuffer }
   | { type: 'info'; info: Info }
   | { type: 'rejected'; error: BuildError }
+  /** Začala jiná hra, kamera i panely se nastaví znovu. */
+  | { type: 'started' }
+  | { type: 'saved'; at: number }
+  | { type: 'exported'; text: string }
+  | { type: 'notice'; text: string; bad: boolean }

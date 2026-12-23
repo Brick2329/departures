@@ -1,5 +1,5 @@
 import { Particle, ParticleContainer, type Texture } from 'pixi.js'
-import { CARRIES, HEADER, NEEDS_TRAYS, STRIDE, STUCK } from '../sim/snapshot.ts'
+import { AIRLINE_SHIFT, CARRIES, HAS_BAG, HEADER, IS_BAG, NEEDS_TRAYS, STRIDE, STUCK } from '../sim/snapshot.ts'
 import { FRAME_MS } from '../worker/protocol.ts'
 import { SPRITE_SCALE, type Atlas } from './atlas.ts'
 import { TILE } from './theme.ts'
@@ -91,14 +91,18 @@ export class Entities {
     const t = Math.min(1, Math.max(0, (now - this.at) / FRAME_MS))
     this.used = 0
     const a = this.atlas
-    for (let k = 0; k < this.boxes.count; k++) this.put(this.boxes, this.boxes.ids[k], t, a.box, left, top, right, bottom)
+    for (let k = 0; k < this.boxes.count; k++) {
+      const id = this.boxes.ids[k]
+      const flags = this.boxes.state[id]
+      const set = a.airlines[(flags >> AIRLINE_SHIFT) & 7]
+      this.put(this.boxes, id, t, flags & IS_BAG ? set.suitcase : set.tray, left, top, right, bottom)
+    }
     for (let k = 0; k < this.people.count; k++) {
       const id = this.people.ids[k]
       const flags = this.people.state[id]
-      const texture = flags & NEEDS_TRAYS ? a.needsTrays : flags & STUCK
-        ? (flags & CARRIES ? a.stuckWithBag : a.stuck)
-        : (flags & CARRIES ? a.personWithBag : a.person)
-      this.put(this.people, id, t, texture, left, top, right, bottom)
+      const mood = flags & NEEDS_TRAYS ? 2 : flags & STUCK ? 1 : 0
+      const load = (flags & CARRIES ? 1 : 0) + (flags & HAS_BAG ? 2 : 0)
+      this.put(this.people, id, t, a.airlines[(flags >> AIRLINE_SHIFT) & 7].people[mood * 4 + load], left, top, right, bottom)
     }
     for (let k = 0; k < this.porters.count; k++) {
       const id = this.porters.ids[k]

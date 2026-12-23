@@ -1,4 +1,5 @@
-import { Loc, State, toTicks, type World } from './state.ts'
+import { cellTicks } from './belts/move.ts'
+import { Loc, State, type World } from './state.ts'
 import { DX, DY } from './world/geometry.ts'
 
 /** Hlavička: tick, počet lidí, počet boxů na pásech, počet nosičů. */
@@ -8,7 +9,13 @@ export const STUCK = 32
 export const CARRIES = 64
 /** Čeká u odkládání na prázdné boxy. */
 export const NEEDS_TRAYS = 128
-/** Na entitu: id, x, y, stav. U boxu je místo stavu 1 = po kontrole, u nosiče počet boxů. */
+/** Nese kufr k odbavení. */
+export const HAS_BAG = 2048
+/** Společnost je u lidí i věcí ve třech bitech od tohoto. */
+export const AIRLINE_SHIFT = 8
+/** Věc na pásu: 1 = po kontrole, 2 = kufr. */
+export const IS_BAG = 2
+/** Na entitu: id, x, y, stav. U věcí na pásu jsou místo stavu příznaky, u nosiče počet boxů. */
 export const STRIDE = 4
 
 /**
@@ -37,23 +44,25 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     const stuck = p.state[i] === State.CHOOSE && p.problem[i] > 0
     const carries = p.boxes[i] === 0 || w.boxes.f.loc[p.box0[i]] === Loc.CARRIED
     out[o + 3] = p.state[i] + (stuck ? STUCK : 0) + (carries ? CARRIES : 0) +
-      (p.state[i] === State.WAIT_TRAYS ? NEEDS_TRAYS : 0)
+      (p.state[i] === State.WAIT_TRAYS ? NEEDS_TRAYS : 0) +
+      (p.bag[i] >= 0 ? HAS_BAG : 0) + (p.airline[i] << AIRLINE_SHIFT)
     o += STRIDE
   }
 
   const c = w.cells
-  const beltTicks = toTicks(1 / w.data.beltSpeed)
-  const scanTicks = toTicks(w.data.objects.xray.seconds)
+  const ticks = cellTicks(w)
+  const b = w.boxes.f
   let boxes = 0
   for (let i = 0; i < w.cellCount; i++) {
     if (c.item[i] < 0) continue
     // Do středu pole jede box směrem, odkud přijel, ze středu směrem pásu.
-    const t = c.slow[i] ? scanned(c.prog[i], scanTicks, beltTicks) : Math.min(1, c.prog[i] / beltTicks) - 0.5
+    const t = c.slow[i] ? scanned(c.prog[i], ticks[c.slow[i]], ticks[0]) : Math.min(1, c.prog[i] / ticks[0]) - 0.5
     const dir = t < 0 ? c.from[i] : c.dir[i]
     out[o] = c.item[i]
     out[o + 1] = (c.tile[i] % width) + 0.5 + DX[dir] * t
     out[o + 2] = Math.floor(c.tile[i] / width) + 0.5 + DY[dir] * t
-    out[o + 3] = w.boxes.f.screened[c.item[i]]
+    const item = c.item[i]
+    out[o + 3] = b.screened[item] + b.kind[item] * IS_BAG + (b.airline[item] << AIRLINE_SHIFT)
     o += STRIDE
     boxes++
   }
@@ -78,7 +87,7 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   return buffer
 }
 
-/** V rentgenu box dojede doprostřed, počká na sken a rychlostí pásu odjede. */
+/** V rentgenu, tunelu a nakládce věc dojede doprostřed, počká na sken a rychlostí pásu odjede. */
 function scanned(prog: number, scanTicks: number, beltTicks: number): number {
   const half = Math.min(beltTicks, scanTicks) / 2
   const left = scanTicks - prog

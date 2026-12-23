@@ -36,13 +36,13 @@ test('počet míst a délka fronty jdou snížit i zvýšit uprostřed provozu',
 
 test('nesmyslné hodnoty odmítne', () => {
   const sim = new Sim()
-  const bad = (field: 'beltSpeed' | 'boxesMax' | 'boxesMin', value: number) =>
+  const bad = (field: 'beltSpeed' | 'porterCarry', value: number) =>
     expect(sim.execute({ type: 'tune', kind: null, field, value })).toEqual({ ok: false, error: 'badValue' })
   bad('beltSpeed', 0)
   bad('beltSpeed', NaN)
   bad('beltSpeed', -1)
-  bad('boxesMax', 4)
-  bad('boxesMin', 0)
+  bad('porterCarry', 0)
+  bad('porterCarry', 2.5)
   expect(sim.execute({ type: 'tune', kind: 'deposit', field: 'slots', value: 1.5 }).ok).toBe(false)
   expect(sim.execute({ type: 'tune', kind: 'deposit', field: 'slots', value: 0 }).ok).toBe(false)
 })

@@ -3,18 +3,17 @@ import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import './ui/style.css'
-import { airlines } from './data/airlines.ts'
-import { firstContract, gameData, type GameData } from './data/game.ts'
-import { basicLine, branchedLine, stressLines } from './data/layouts.ts'
+import { firstContract, makeContract } from './data/contracts.ts'
+import { gameData, type GameData } from './data/game.ts'
+import { basicLine, branchedLine, sharedLine, stressLines } from './data/layouts.ts'
 import { View } from './render/view.ts'
 import { Builder } from './ui/build.ts'
-import { Debug } from './ui/debug.ts'
+import { Debug, type Scene } from './ui/debug.ts'
 import { byId } from './ui/dom.ts'
 import { errorText, Panels } from './ui/panels.ts'
+import type { Command } from './sim/world/build.ts'
 import type { Info, MapObject } from './worker/protocol.ts'
 import { connect } from './worker/client.ts'
-
-type Scene = 'empty' | 'line' | 'branched' | 'stress'
 
 const params = new URLSearchParams(location.search)
 const debugAllowed = import.meta.env.DEV || params.has('debug')
@@ -25,11 +24,10 @@ let info: Info | null = null
 let speed = 1
 let resume = 1
 let refit = true
-let scene: Scene = 'empty'
 
 const view = new View()
 await Promise.all([
-  view.init(byId('stage'), airlines.vltavia.color),
+  view.init(byId('stage')),
   document.fonts.load('600 36px "Inter Variable"', 'Přepážka'),
 ])
 
@@ -37,10 +35,10 @@ const send = connect({
   map(m) {
     data = m.data
     objects = m.objects
-    view.setMap(data, objects)
+    view.setMap(data, objects, m.origin)
     if (refit) {
       refit = false
-      view.fit({ left: 240, top: 60, right: 316, bottom: 76 })
+      view.fit({ left: 274, top: 60, right: 316, bottom: 84 })
     }
     builder.setMap(data, objects)
     debug?.setData(data)
@@ -55,11 +53,27 @@ const send = connect({
     info = m.info
     refresh()
   },
+  started() {
+    refit = true
+    info = null
+    builder.pick(0)
+    view.reset()
+  },
+  saved(m) { panels.showSaved(m.at) },
+  exported(m) {
+    const url = URL.createObjectURL(new Blob([m.text], { type: 'application/json' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `departures-${new Date().toISOString().slice(0, 10)}.json` })
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  },
+  notice(m) { panels.say(m.text, m.bad ? 'problem' : 'good') },
   rejected(m) {
     panels.say(errorText(m.error))
     debug?.setData(data)
   },
 })
+
+const command = (c: Command) => send({ type: 'commands', list: [c] })
 
 const setSpeed = (v: number) => {
   if (v > 0) resume = v
@@ -80,11 +94,13 @@ const builder = new Builder(view, {
   select: (id) => send({ type: 'select', id }),
   reject: (e) => panels.say(errorText(e)),
   toggleOverlay,
+  toggleContracts: () => { panels.toggleTab('contracts'); refresh() },
+  locked: () => panels.say(errorText('locked')),
   togglePause: () => setSpeed(speed === 0 ? resume : 0),
 })
 
 const debug = debugAllowed
-  ? new Debug({ tune: (c) => send({ type: 'commands', list: [c] }), restart: start })
+  ? new Debug({ tune: command, restart: start })
   : null
 
 const panels = new Panels({
@@ -93,36 +109,53 @@ const panels = new Panels({
   move: () => builder.startMove(),
   remove: () => builder.removeSelected(),
   toggleOverlay,
-  addTrays: (count) => send({ type: 'commands', list: [{ type: 'trays', count }] }),
+  addTrays: (count) => command({ type: 'trays', count }),
+  assign: (airline) => command({ type: 'assign', id: builder.selected, airline }),
+  filter: (airline, out) => command({ type: 'filter', id: builder.selected, airline, out }),
+  accept: (id) => command({ type: 'accept', id }),
+  endContract: (id) => command({ type: 'endContract', id }),
+  expand: (dir) => { view.previewLand(null); command({ type: 'expand', dir }) },
+  previewLand: (dir) => view.previewLand(dir),
+  newGame: () => start(gameData, null),
+  resumeGame: () => send({ type: 'resume' }),
+  exportGame: () => send({ type: 'export' }),
+  importGame: (file) => { void file.text().then((text) => send({ type: 'import', text })) },
 }, debug && (() => { debug.toggle(); refresh() }))
 
 function refresh(): void {
   if (!info) return
   const o = builder.objects.get(builder.selected) ?? null
-  panels.update(info, o, o ? data.objects[o.kind].slots : 0, objects.filter((x) => x.kind === 'gate').map((x) => x.id))
-  panels.updateGuide(objects, scene === 'empty' ? info.departed : 1)
+  panels.update(info, o, o ? data.objects[o.kind].slots : 0, objects, data)
+  // Hlášení odletu se ukáže jen jednou, i když se panely obnoví víckrát.
+  info.departures = []
+  builder.setFunds(info.money, info.sandbox, info.sortingUnlocked)
+  panels.updateGuide(objects, info.sandbox ? 1 : info.departed)
   panels.updateLoad(info, objects, data)
   view.setStatus(info.status, overlay)
   debug?.update(info, view.frameTimes, view.drawTimes)
 }
 
-function start(from: GameData, what: Scene): void {
-  scene = what
-  refit = true
-  info = null
+/** Ladicí scéna, nebo s `null` nová skutečná hra. */
+function start(from: GameData, what: Scene | null): void {
   const d = structuredClone(from)
-  let layout = what === 'line' ? basicLine : what === 'branched' ? branchedLine : []
+  let layout = what === 'line' ? basicLine : what === 'branched' ? branchedLine : what === 'shared' ? sharedLine : []
   let contracts = [firstContract]
+  if (what === 'shared') contracts = [firstContract, makeContract('regional', 1, { bagShare: 60 })]
   if (what === 'stress') {
     d.map = { width: 40, height: 32 * 14, wallX: 20 }
     layout = stressLines(32)
     d.traysStart = 32 * 25
-    contracts = [{ ...firstContract, passengers: 80 }]
+    contracts = [makeContract('regional', 0, { passengers: 80 })]
   } else if (layout.length > 0) d.map = { ...gameData.map }
-  view.reset()
-  send({ type: 'start', seed: 1, data: d, contracts, layout, warmup: what === 'stress' ? 6000 : 0 })
+  send({
+    type: 'start', seed: what ? 1 : Date.now() % 2 ** 31, data: d, contracts, layout,
+    warmup: what === 'stress' ? 6000 : 0, sandbox: what !== null, persist: what === null,
+  })
 }
 
-const wanted = debugAllowed ? params.get('scene') : null
-start(gameData, wanted === 'line' || wanted === 'branched' || wanted === 'stress' ? wanted : 'empty')
+const SCENES: Scene[] = ['empty', 'line', 'branched', 'shared', 'stress']
+const wanted = debugAllowed ? SCENES.find((s) => s === params.get('scene')) : undefined
+if (wanted) start(gameData, wanted)
+else send({ type: 'resume' })
 setSpeed(1)
+document.addEventListener('visibilitychange', () => { if (document.hidden) send({ type: 'save' }) })

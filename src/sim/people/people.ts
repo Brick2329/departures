@@ -1,8 +1,9 @@
+import { leads } from '../belts/cells.ts'
 import type { Kind } from '../../data/objects.ts'
 import { collect, finishPacking } from '../stations/reclaim.ts'
 import { finishService } from '../stations/stations.ts'
 import { takeTrays } from '../trays/trays.ts'
-import { boxOf, Loc, Problem, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
+import { boxOf, Item, itemBit, Loc, Problem, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
 import { fieldOf, nextTile } from '../world/flow.ts'
 import { distance, side } from '../world/geometry.ts'
 
@@ -47,7 +48,7 @@ export function updatePeople(w: World): void {
         if (--p.timer[i] <= 0) finishService(w, i)
         break
       case State.UNLOAD:
-        if (!hasPending(w, i)) advance(w, i, Stage.FRAME)
+        if (!hasPending(w, i)) advance(w, i, p.stage[i] + 1)
         break
       case State.RECLAIM_WAIT:
         collect(w, i)
@@ -79,6 +80,8 @@ function beginService(w: World, i: number): void {
 }
 
 function hasPending(w: World, i: number): boolean {
+  const o = w.objects.get(w.people.f.station[i])
+  if (o?.kind === 'counter') return o.pending.length > 0
   for (let k = 0; k < w.people.f.boxes[i]; k++) {
     if (w.boxes.f.loc[boxOf(w, i, k)] === Loc.PENDING) return true
   }
@@ -116,10 +119,20 @@ export function choose(w: World, i: number): void {
   let bestCost = Infinity
   let reachable = false
   let unlinked: number = Problem.NONE
+  let exists = false
+  // Kudy musí vést pás: od odkládání k vyzvednutí, od přepážky k nakládce, ale jen s kufrem.
+  const bit = kind === 'deposit' ? itemBit(Item.TRAY, p.airline[i])
+    : kind === 'counter' && p.bag[i] >= 0 ? itemBit(Item.BAG, p.airline[i]) : 0
   for (const o of all) {
+    if (kind === 'counter' && o.airline !== p.airline[i]) continue
+    exists = true
     if (!o.usable) {
       if (o.issue === 'belt') unlinked = Problem.NO_BELT
       else if (o.issue === 'returns' && !unlinked) unlinked = Problem.NO_RETURNS
+      continue
+    }
+    if (bit !== 0 && !leads(w, o, bit)) {
+      unlinked = kind === 'counter' ? Problem.NO_BAG_ROUTE : Problem.NO_BELT
       continue
     }
     const d = fieldOf(w, o)[tile]
@@ -138,7 +151,7 @@ export function choose(w: World, i: number): void {
     if (kind === 'reclaim') setOff(w, i, zoneWithBox(w, i) ?? best, State.RECLAIM_WALK)
     else { setOff(w, i, best, State.WALK); best.inbound++ }
   } else if (!reachable) {
-    p.problem[i] = unlinked ? unlinked : all.length === 0 ? Problem.NO_STATION : Problem.NO_PATH
+    p.problem[i] = unlinked ? unlinked : !exists ? Problem.NO_STATION : Problem.NO_PATH
   }
 }
 
@@ -227,7 +240,7 @@ export function detach(w: World, i: number): void {
     // Přerušený průchod rámem začne znovu na veřejné straně.
     if (o.kind === 'frame' && state === State.SERVE) p.to[i] = p.tile[i]
   }
-  if (state === State.UNLOAD) p.stage[i] = Stage.FRAME
+  if (state === State.UNLOAD) p.stage[i]++
   // Nedokončené vykládání začne znovu, prázdné boxy se vrátí do skladu.
   if (state === State.SERVE && p.stage[i] === Stage.DEPOSIT) {
     w.traysLoose += p.trays[i]

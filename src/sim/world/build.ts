@@ -1,9 +1,12 @@
 import type { Kind } from '../../data/objects.ts'
 import { extractBoxes, rebuildCells, rehomeStrays } from '../belts/cells.ts'
+import { airlines } from '../../data/airlines.ts'
+import { acceptContract, endContract, netWorth, refreshOffers } from '../economy/economy.ts'
 import { releaseGate } from '../flights/flights.ts'
 import { detachAll, nudgePeople, releaseUnusable } from '../people/people.ts'
-import { MAX_BOXES, type GameObject, type World } from '../state.ts'
+import type { GameObject, World } from '../state.ts'
 import { footprint, side, step } from './geometry.ts'
+import { expandMap, landPrice } from './expand.ts'
 import { rebuildQueues } from './queues.ts'
 import { emptyTrays, rebuildTrays } from '../trays/trays.ts'
 import { rebuildWages } from '../stats.ts'
@@ -13,16 +16,25 @@ export type Command =
   | { type: 'move'; id: number; x: number; y: number; rot?: number; flip?: boolean }
   | { type: 'rotate'; id: number }
   | { type: 'remove'; id: number }
-  /** Nové boxy. Cenu dostanou ve fázi 4. */
+  /** Společnost přepážky nebo gatu. */
+  | { type: 'assign'; id: number; airline: number }
+  /** Filtr rozdělovače, airline -1 ho vypne. */
+  | { type: 'filter'; id: number; airline: number; out: number }
+  | { type: 'accept'; id: number }
+  | { type: 'endContract'; id: number }
+  /** Nákup parcely podél strany: 0 vpravo, 1 dole, 2 vlevo, 3 nahoře. */
+  | { type: 'expand'; dir: number }
+  /** Jen ladicí panel: přidá peníze a reputaci. */
+  | { type: 'grant'; money: number; reputation: number }
+  /** Nákup boxů. */
   | { type: 'trays'; count: number }
   /** Změna hodnoty za běhu. Rozměry mapy a objektů jdou měnit jen s novou hrou. */
-  | { type: 'tune'; kind: Kind; field: 'seconds' | 'slots' | 'queue' | 'wage'; value: number }
+  | { type: 'tune'; kind: Kind; field: 'seconds' | 'slots' | 'queue' | 'wage' | 'price'; value: number }
   | { type: 'tune'; kind: null; field: GlobalField; value: number }
 
-export type GlobalField = 'beltSpeed' | 'walkSpeed' | 'arrivalWindow' | 'turnaround' | 'boxesMin' | 'boxesMax'
-  | 'returnCapacity' | 'returnRange' | 'reclaimLimit' | 'porterCarry' | 'porterSeconds' | 'dayLength'
+export type GlobalField = 'beltSpeed' | 'walkSpeed' | 'arrivalWindow' | 'turnaround' | 'returnCapacity' | 'returnRange' | 'reclaimLimit' | 'porterCarry' | 'porterSeconds' | 'dayLength' | 'loaderRange'
 
-export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound' | 'badValue'
+export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound' | 'badValue' | 'noMoney' | 'locked' | 'reserve'
 export type Result = { ok: true; id: number } | { ok: false; error: BuildError }
 
 const fail = (error: BuildError): Result => ({ ok: false, error })
@@ -39,7 +51,7 @@ export function checkPlacement(
   if (def.zone === 'wall') {
     // Průchod vede z veřejné části do bezpečnostní a středem leží ve stěně.
     if (rot !== 0) return 'wrongZone'
-    if (side(w, fp.tiles[(fp.tiles.length - 1) / 2]) !== 0) return 'wrongZone'
+    if (side(w, fp.tiles[Math.floor(fp.tiles.length / 2)]) !== 0) return 'wrongZone'
   } else {
     const s = side(w, fp.tiles[0])
     for (const t of fp.tiles) if (side(w, t) !== s || s === 0) return 'wrongZone'
@@ -101,16 +113,24 @@ function rebuild(w: World): void {
   nudgePeople(w)
 }
 
-const WHOLE = new Set<string>(['slots', 'queue', 'boxesMin', 'boxesMax', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry'])
-const POSITIVE = new Set<string>(['beltSpeed', 'walkSpeed', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'dayLength'])
+const WHOLE = new Set<string>(['slots', 'queue', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'loaderRange'])
+const POSITIVE = new Set<string>(['beltSpeed', 'walkSpeed', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'dayLength', 'loaderRange'])
+
+/** Nová stanice dostane společnost s kontraktem, která jich zatím má nejméně. */
+function defaultAirline(w: World, kind: Kind): number {
+  let best = w.contracts[0]?.airline ?? 0
+  let fewest = Infinity
+  for (const c of w.contracts) {
+    const n = w.ofKind(kind).filter((o) => o.airline === c.airline).length
+    if (n < fewest) { best = c.airline; fewest = n }
+  }
+  return best
+}
 
 function tune(w: World, c: Extract<Command, { type: 'tune' }>): Result {
   const whole = WHOLE.has(c.field)
   if (!Number.isFinite(c.value) || c.value < 0 || (whole && !Number.isInteger(c.value))) return fail('badValue')
   if (c.kind === null) {
-    const boxesMin = c.field === 'boxesMin' ? c.value : w.data.boxesMin
-    const boxesMax = c.field === 'boxesMax' ? c.value : w.data.boxesMax
-    if (boxesMin < 1 || boxesMax > MAX_BOXES || boxesMin > boxesMax) return fail('badValue')
     if (POSITIVE.has(c.field) && c.value === 0) return fail('badValue')
     w.data[c.field] = c.value
   } else {
@@ -122,15 +142,23 @@ function tune(w: World, c: Extract<Command, { type: 'tune' }>): Result {
   return { ok: true, id: 0 }
 }
 
-export function execute(w: World, c: Command): Result {
+/** Provede příkaz. S `free` staví bez placení a zámků, pro připravené scény. */
+export function execute(w: World, c: Command, free = w.sandbox): Result {
   if (c.type === 'place') {
     const rot = c.rot ?? 0
     const error = checkPlacement(w, c.kind, c.x, c.y, rot)
     if (error) return fail(error)
+    const def = w.data.objects[c.kind]
+    if (!free) {
+      if (def.locked && !w.sortingUnlocked) return fail('locked')
+      if (w.money < def.price) return fail('noMoney')
+      w.money -= def.price
+    }
     const o: GameObject = {
       id: w.nextObjectId++, kind: c.kind, x: c.x, y: c.y, rot, flip: c.flip ?? false,
+      airline: c.kind === 'counter' || c.kind === 'gate' ? defaultAirline(w, c.kind) : -1, filter: -1, filterOut: 0,
       tiles: [], spots: [], chain: [], exit: -1, usable: false, cell: -1,
-      slots: new Array<number>(w.data.objects[c.kind].slots).fill(-1),
+      slots: new Array<number>(def.slots).fill(-1),
       queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1, log: [], issue: null,
       trays: 0, porter: null, working: 0, blocked: 0,
       field: null, fieldVersion: 0, staffField: null, staffFieldVersion: 0,
@@ -144,15 +172,68 @@ export function execute(w: World, c: Command): Result {
   if (c.type === 'tune') return tune(w, c)
   if (c.type === 'trays') {
     if (!Number.isInteger(c.count) || c.count <= 0) return fail('badValue')
+    const price = c.count * w.data.trayPrice
+    if (!free) {
+      if (w.money < price) return fail('noMoney')
+      // Tyhle výdaje se nevracejí, na základní linku musí vždycky zbýt.
+      if (netWorth(w) - price < w.data.worthFloor) return fail('reserve')
+      w.money -= price
+    }
     w.traysTotal += c.count
     w.traysLoose += c.count
+    return { ok: true, id: 0 }
+  }
+
+  if (c.type === 'grant') {
+    if (!Number.isFinite(c.money) || !Number.isFinite(c.reputation)) return fail('badValue')
+    w.money += c.money
+    w.reputation += c.reputation
+    refreshOffers(w)
+    return { ok: true, id: 0 }
+  }
+  if (c.type === 'accept') return acceptContract(w, c.id) ? { ok: true, id: c.id } : fail('notFound')
+  if (c.type === 'endContract') return endContract(w, c.id) ? { ok: true, id: c.id } : fail('notFound')
+  if (c.type === 'expand') {
+    if (![0, 1, 2, 3].includes(c.dir)) return fail('badValue')
+    const price = landPrice(w, c.dir)
+    if (!free) {
+      if (w.money < price) return fail('noMoney')
+      // Tyhle výdaje se nevracejí, na základní linku musí vždycky zbýt.
+      if (netWorth(w) - price < w.data.worthFloor) return fail('reserve')
+      w.money -= price
+    }
+    expandMap(w, c.dir)
+    rebuild(w)
     return { ok: true, id: 0 }
   }
 
   const o = w.objects.get(c.id)
   if (!o) return fail('notFound')
 
+  if (c.type === 'assign') {
+    if (!airlines[c.airline] || (o.kind !== 'counter' && o.kind !== 'gate')) return fail('badValue')
+    if (o.airline === c.airline) return { ok: true, id: o.id }
+    // Lidé původní společnosti si najdou jinou přepážku, let jiný gate.
+    detachAll(w, o)
+    if (o.kind === 'gate') releaseGate(w, o)
+    o.airline = c.airline
+    rebuild(w)
+    return { ok: true, id: o.id }
+  }
+
+  if (c.type === 'filter') {
+    if (o.kind !== 'splitter' || (c.airline !== -1 && !airlines[c.airline]) || ![0, 1, 2].includes(c.out)) return fail('badValue')
+    o.filter = c.airline
+    o.filterOut = c.out
+    // Už zvolená větev nemusí novému filtru vyhovovat.
+    w.cells.out[o.cell] = -1
+    w.cells.group[o.cell] = -1
+    rebuild(w)
+    return { ok: true, id: o.id }
+  }
+
   if (c.type === 'remove') {
+    if (!free) w.money += w.data.objects[o.kind].price
     empty(w, o)
     releaseGate(w, o)
     w.objects.delete(o.id)

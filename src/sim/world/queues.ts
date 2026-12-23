@@ -1,5 +1,18 @@
 import type { GameObject, World } from '../state.ts'
-import { accessDir, accessTiles, side, step } from './geometry.ts'
+import { accessDir, accessTiles, distance, side, step } from './geometry.ts'
+
+/** Gate, ke kterému nakládka patří: nejbližší v dosahu. */
+function gateOf(w: World, loader: GameObject): GameObject | null {
+  let best: GameObject | null = null
+  let bestGap = w.data.loaderRange + 1
+  for (const g of w.ofKind('gate')) {
+    for (const a of g.tiles) for (const b of loader.tiles) {
+      const d = distance(w, a, b)
+      if (d < bestGap) { best = g; bestGap = d }
+    }
+  }
+  return best
+}
 
 /**
  * Rozvrhne místa obsluhy a fronty na volná pole před stanicemi.
@@ -27,6 +40,13 @@ export function rebuildQueues(w: World): void {
       o.spots = [0, 1, 2, 3].map((d) => step(w, o.tiles[0], d)).filter((t) => t >= 0 && w.walkable[t])
       o.usable = o.spots.length > 0
       o.issue = o.usable ? null : 'space'
+      continue
+    }
+    if (o.kind === 'loader') {
+      const gate = gateOf(w, o)
+      o.airline = gate ? gate.airline : -1
+      o.usable = gate !== null
+      o.issue = gate ? null : 'gate'
       continue
     }
     if (def.slots === 0 && o.kind !== 'gate') {

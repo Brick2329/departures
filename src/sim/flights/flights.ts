@@ -1,4 +1,9 @@
-import { Loc, record, Stage, State, toTicks, type Flight, type GameObject, type World } from '../state.ts'
+import type { Contract } from '../../data/contracts.ts'
+import { payFlight } from '../economy/economy.ts'
+import { Item, Loc, record, Stage, State, toTicks, type Flight, type GameObject, type World } from '../state.ts'
+
+/** Čísla majitelů kufrů začínají tady, aby se nepletla s čísly cestujících. */
+export const BAG_OWNER = 1 << 24
 
 /** Ohlašuje lety, pouští cestující dovnitř, řídí nástup a odlety. */
 export function updateFlights(w: World): void {
@@ -10,19 +15,23 @@ export function updateFlights(w: World): void {
 }
 
 function announce(w: World, g: GameObject): void {
-  // Let, který přišel o gate bouráním, má přednost.
+  // Let, který přišel o gate, má přednost před novým.
   for (const f of w.flights.values()) {
-    if (f.gate >= 0) continue
+    if (f.gate >= 0 || f.airline !== g.airline) continue
     f.gate = g.id
     g.flight = f.id
     return
   }
   if (g.timer > 0) { g.timer--; return }
-  if (w.contracts.length === 0) return
-  const contract = w.contracts[w.nextContract++ % w.contracts.length]
+  // Kontrakty jedné společnosti se u jejích gatů střídají.
+  let c: Contract | null = null
+  for (const x of w.contracts) if (x.airline === g.airline && (!c || x.lastFlight < c.lastFlight)) c = x
+  if (!c) return
+  c.lastFlight = w.tick
   const f: Flight = {
-    id: w.nextFlightId++, airline: contract.airline, total: contract.passengers,
-    spawned: 0, boarded: 0, startTick: w.tick, gate: g.id,
+    id: w.nextFlightId++, contract: c.id, airline: c.airline, reward: c.reward, bagShare: c.bagShare,
+    boxesMin: c.boxesMin, boxesMax: c.boxesMax, total: c.passengers,
+    spawned: 0, boarded: 0, bags: 0, loaded: 0, startTick: w.tick, gate: g.id,
   }
   w.flights.set(f.id, f)
   g.flight = f.id
@@ -51,18 +60,37 @@ function spawn(w: World, f: Flight): boolean {
     p.slot[i] = -1
     p.flight[i] = f.id
     p.look[i] = w.rng.next()
-    p.boxes[i] = w.rng.int(w.data.boxesMin, w.data.boxesMax)
+    p.boxes[i] = w.rng.int(f.boxesMin, f.boxesMax)
+    p.airline[i] = f.airline
+    p.bag[i] = -1
     for (let n = 0; n < p.boxes[i]; n++) {
-      const b = w.boxes.add()
-      w.boxes.f.owner[b] = i
-      w.boxes.f.loc[b] = Loc.CARRIED
+      const b = addItem(w, f, Item.TRAY, i)
       ;(n === 0 ? p.box0 : n === 1 ? p.box1 : p.box2)[i] = b
+    }
+    if (w.rng.int(1, 100) <= f.bagShare) {
+      const bag = addItem(w, f, Item.BAG, 0)
+      // Kufr cestuje sám, skupinu tvoří jen on.
+      w.boxes.f.owner[bag] = BAG_OWNER + bag
+      w.boxes.f.last[bag] = 1
+      p.bag[i] = bag
+      f.bags++
     }
     e.inbound++
     w.stats.spawned++
     return true
   }
   return false
+}
+
+function addItem(w: World, f: Flight, kind: number, owner: number): number {
+  const i = w.boxes.add()
+  const b = w.boxes.f
+  b.owner[i] = owner
+  b.loc[i] = Loc.CARRIED
+  b.kind[i] = kind
+  b.airline[i] = f.airline
+  b.flight[i] = f.id
+  return i
 }
 
 function board(w: World, g: GameObject): void {
@@ -76,7 +104,8 @@ function board(w: World, g: GameObject): void {
     record(w.log, w.tick)
     g.timer = toTicks(w.data.objects.gate.seconds)
   }
-  if (f.boarded === f.total) {
+  if (f.boarded === f.total && f.loaded === f.bags) {
+    payFlight(w, f)
     w.flights.delete(f.id)
     w.stats.departed++
     g.flight = -1

@@ -1,6 +1,7 @@
 import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js'
 import type { GameData } from '../data/game.ts'
 import type { MapObject, ObjectStatus } from '../worker/protocol.ts'
+import { landRect } from './map.ts'
 import { makeAtlas } from './atlas.ts'
 import { Entities } from './entities.ts'
 import { bounds, chevron, MapLayer } from './map.ts'
@@ -23,19 +24,21 @@ export class View {
   private readonly world = new Container()
   private readonly map = new MapLayer()
   private readonly marks = new Graphics()
+  private readonly land = new Graphics()
+  private origin = { x: 0, y: 0 }
   private entities!: Entities
   private data!: GameData
   private lastFrame = 0
 
-  async init(host: HTMLElement, company: string): Promise<void> {
+  async init(host: HTMLElement): Promise<void> {
     await this.app.init({
       preference: 'webgl', background: COLORS.outside, resizeTo: host, antialias: true,
       resolution: Math.min(2, window.devicePixelRatio), autoDensity: true,
     })
     host.appendChild(this.app.canvas)
-    this.entities = new Entities(makeAtlas(company))
+    this.entities = new Entities(makeAtlas())
     this.app.stage.eventMode = 'none'
-    this.world.addChild(this.map.layer, this.map.live, this.entities.layer, this.marks)
+    this.world.addChild(this.land, this.map.layer, this.map.live, this.entities.layer, this.marks)
     this.app.stage.addChild(this.world)
     this.app.ticker.add(() => this.tick())
     // PixiJS kreslí s nízkou prioritou, tohle běží až po něm.
@@ -59,9 +62,21 @@ export class View {
     this.entities.draw(now, left - 1, top - 1, left + width / s + 1, top + height / s + 1)
   }
 
-  setMap(data: GameData, objects: MapObject[]): void {
+  setMap(data: GameData, objects: MapObject[], origin: { x: number; y: number }): void {
+    // Parcela vlevo nebo nahoře posune souřadnice, obraz má zůstat na místě.
+    this.world.x -= (origin.x - this.origin.x) * TILE * this.world.scale.x
+    this.world.y -= (origin.y - this.origin.y) * TILE * this.world.scale.y
+    this.origin = origin
     this.data = data
     this.map.draw(data, objects)
+  }
+
+  /** Ukáže, kam by sahala nová parcela. */
+  previewLand(dir: number | null): void {
+    this.land.clear()
+    if (dir === null) return
+    const b = landRect(this.data, dir)
+    this.land.rect(b.x, b.y, b.w, b.h).fill({ color: COLORS.good, alpha: 0.35 })
   }
 
   setStatus(status: ObjectStatus[], overlay: boolean): void {

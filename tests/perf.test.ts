@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { makeContract } from '../src/data/contracts.ts'
 import { stressLines } from '../src/data/layouts.ts'
 import { Sim } from '../src/sim/sim.ts'
 import { HEADER, STRIDE } from '../src/sim/snapshot.ts'
@@ -29,7 +30,7 @@ test('1000 cestujících: tik i snímek se pohodlně vejdou do 50 ms', () => {
   const count = 32
   const sim = new Sim({
     data: withData((d) => { d.map = { width: 40, height: count * 14, wallX: 20 }; d.traysStart = count * 25 }),
-    contracts: [{ airline: 'vltavia', passengers: 80 }],
+    contracts: [makeContract('regional', 0, { passengers: 80 })],
   })
   sim.build(stressLines(count))
   const w = sim.world

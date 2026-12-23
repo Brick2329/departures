@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { makeContract } from '../src/data/contracts.ts'
 import { basicLine, branchedLine, type Placement } from '../src/data/layouts.ts'
 import { Sim } from '../src/sim/sim.ts'
 import { State } from '../src/sim/state.ts'
@@ -24,7 +25,7 @@ test('bez boxů cestující čekají u odkládání, po dokoupení pokračují',
   sim.build(basicLine)
   sim.step(2000)
   expect(sim.problems().noTrays).toBe(2)
-  expect(sim.world.boxes.f.loc.slice(0, sim.world.boxes.hi).every((l) => l === 3)).toBe(true)
+  expect([...Array(sim.world.boxes.hi).keys()].every((i) => sim.world.boxes.f.kind[i] === 1 || sim.world.boxes.f.loc[i] === 3)).toBe(true)
   expect(sim.execute({ type: 'trays', count: 5 }).ok).toBe(true)
   runUntil(sim, () => sim.world.stats.departed === 1, 40_000)
   expect(audit(sim)).toEqual([])
@@ -78,7 +79,7 @@ test('odkládání bez vratného bodu v dosahu nefunguje a hlásí proč', () =>
 
 test('málo boxů rozdělených mezi víc vratných bodů linku nezasekne', () => {
   for (const total of [3, 4, 6, 8]) {
-    const sim = new Sim({ seed: total, data: withData((d) => { d.traysStart = total; d.boxesMin = 3; d.returnRange = 2 }) })
+    const sim = new Sim({ seed: total, contracts: [makeContract('regional', 0, { boxesMin: 3 })], data: withData((d) => { d.traysStart = total; d.returnRange = 2 }) })
     sim.build([
       ...branchedLine.filter(([k]) => k !== 'returns'),
       ['returns', 4, 4], ['returns', 4, 1], ['returns', 5, 0], ['returns', 6, 3],
@@ -92,8 +93,8 @@ test('mzdy se platí na konci dne za všechny zaměstnance', () => {
   const sim = new Sim()
   const ids = sim.build(basicLine)
   const w = sim.world
-  // Přepážka, rentgen, rám, gate a nosič.
-  const day = 900 + 1100 + 1000 + 900 + 700
+  // Přepážka, rentgen, rám, gate, nosič a nakládka.
+  const day = 900 + 1100 + 1000 + 900 + 700 + 800
   expect(w.wagesPerDay).toBe(day)
   sim.step(11_999)
   expect(w.wagesPaid).toBe(0)
@@ -107,7 +108,7 @@ test('mzdy se platí na konci dne za všechny zaměstnance', () => {
 })
 
 test('vytížení ukáže rentgen jako úzké hrdlo a zablokovanou stanici před ním', () => {
-  const sim = new Sim({ contracts: [{ airline: 'vltavia', passengers: 80 }] })
+  const sim = new Sim({ contracts: [makeContract('regional', 0, { passengers: 80 })] })
   const ids = sim.build(basicLine)
   sim.step(6000)
   const load = (kind: string) => sim.world.objects.get(ids[basicLine.findIndex(([k]) => k === kind)])!

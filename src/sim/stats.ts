@@ -1,3 +1,5 @@
+import { cellTicks } from './belts/move.ts'
+import { newDay } from './economy/economy.ts'
 import { PorterState, State, toTicks, type GameObject, type World } from './state.ts'
 
 /** Za jak dlouho se ukazatele ustálí (s). */
@@ -16,12 +18,11 @@ export function updateStats(w: World): void {
   const day = toTicks(w.data.dayLength)
   w.wagesDue += w.wagesPerDay
   if (w.tick % day === 0) {
-    w.wagesPaid += Math.round(w.wagesDue / day)
+    newDay(w, Math.round(w.wagesDue / day))
     w.wagesDue = 0
   }
   const k = 1 / toTicks(WINDOW)
-  const beltTicks = toTicks(1 / w.data.beltSpeed)
-  const scanTicks = toTicks(w.data.objects.xray.seconds)
+  const ticks = cellTicks(w)
   for (const o of w.objects.values()) {
     let working = 0
     let blocked = 0
@@ -40,7 +41,7 @@ export function updateStats(w: World): void {
       blocked = Math.min(1, blocked / slots)
       if (o.kind === 'reclaim' && o.trays >= w.data.reclaimLimit) blocked = 1
     } else if (o.cell >= 0) {
-      ;[working, blocked] = beltLoad(w, o, beltTicks, scanTicks)
+      ;[working, blocked] = beltLoad(w, o, ticks)
     }
     o.working += (working - o.working) * k
     o.blocked += (blocked - o.blocked) * k
@@ -58,17 +59,18 @@ function isStuck(w: World, i: number): boolean {
   return s === State.CHOOSE || s === State.UNLOAD || s === State.WAIT_TRAYS
 }
 
-function beltLoad(w: World, o: GameObject, beltTicks: number, scanTicks: number): [number, number] {
+function beltLoad(w: World, o: GameObject, ticks: number[]): [number, number] {
   const c = w.cells
+  const station = o.kind === 'xray' || o.kind === 'tunnel' || o.kind === 'loader'
   let moving = 0
   let standing = 0
   let cells = 0
   for (let i = o.cell; i < w.cellCount && c.obj[i] === o.id; i++) {
-    // U rentgenu rozhoduje jen prostřední buňka, kde se skenuje.
-    if (o.kind === 'xray' && !c.slow[i]) continue
+    // U rentgenu, tunelu a nakládky rozhoduje jen buňka, kde se pracuje.
+    if (station && !c.slow[i]) continue
     cells++
     if (c.item[i] < 0) continue
-    if (c.prog[i] >= (c.slow[i] ? scanTicks : beltTicks)) standing++
+    if (c.prog[i] >= ticks[c.slow[i]]) standing++
     else moving++
   }
   return [moving / cells, standing / cells]

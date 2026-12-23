@@ -1,11 +1,5 @@
 import { objects, type Kind, type ObjectDef } from './objects.ts'
 
-export interface Contract {
-  airline: string
-  /** Cestujících na jeden let. */
-  passengers: number
-}
-
 export interface GameData {
   map: { width: number; height: number; /** Sloupec bezpečnostní stěny. */ wallX: number }
   /** Rychlost pásu a chůze v polích za sekundu. */
@@ -15,9 +9,6 @@ export interface GameData {
   arrivalWindow: number
   /** Pauza mezi odletem a ohlášením dalšího letu (s). */
   turnaround: number
-  /** Kolik boxů potřebuje jeden cestující. */
-  boxesMin: number
-  boxesMax: number
   /** Kolik boxů má hráč na začátku. */
   traysStart: number
   /** Kolik boxů se vejde k jednomu vratnému bodu. */
@@ -31,6 +22,15 @@ export interface GameData {
   porterSeconds: number
   /** Délka herního dne (s). Na jeho konci se platí mzdy. */
   dayLength: number
+  /** Do kolika polí od gatu smí stát nakládka. */
+  loaderRange: number
+  /** Peníze na začátku: základní linka a asi 20 % rezervy (Kč). */
+  moneyStart: number
+  /** Mzdy nikdy nestlačí zůstatek a hodnotu staveb pod tuto částku, aby šla vždy postavit základní linka. */
+  worthFloor: number
+  trayPrice: number
+  /** Parcela je pruh podél celé strany letiště. Cena pole roste s každou koupenou parcelou. */
+  land: { rows: number; cols: number; tilePrice: number; growth: number }
   objects: Record<Kind, ObjectDef>
 }
 
@@ -40,8 +40,6 @@ export const gameData: GameData = {
   walkSpeed: 2,
   arrivalWindow: 60,
   turnaround: 5,
-  boxesMin: 1,
-  boxesMax: 3,
   traysStart: 20,
   returnCapacity: 20,
   returnRange: 6,
@@ -49,7 +47,10 @@ export const gameData: GameData = {
   porterCarry: 5,
   porterSeconds: 1,
   dayLength: 600,
+  loaderRange: 3,
+  moneyStart: 29000,
+  worthFloor: 25000,
+  trayPrice: 100,
+  land: { rows: 7, cols: 10, tilePrice: 60, growth: 0.15 },
   objects,
 }
-
-export const firstContract: Contract = { airline: 'vltavia', passengers: 12 }

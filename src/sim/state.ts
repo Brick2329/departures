@@ -1,4 +1,5 @@
-import type { Contract, GameData } from '../data/game.ts'
+import type { Contract } from '../data/contracts.ts'
+import type { GameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
 import { makeFields, Pool, type Fields } from './pool.ts'
 import { Rng } from './rng.ts'
@@ -28,13 +29,13 @@ export const State = {
 } as const
 
 /** Proč cestující nemůže dál. Fronta problém není. */
-export const Problem = { NONE: 0, NO_STATION: 1, NO_PATH: 2, NO_BELT: 3, NO_RETURNS: 4, NO_TRAYS: 5 } as const
+export const Problem = { NONE: 0, NO_STATION: 1, NO_PATH: 2, NO_BELT: 3, NO_RETURNS: 4, NO_TRAYS: 5, NO_BAG_ROUTE: 6 } as const
 
 /** Kde je box. */
 export const Loc = {
   /** `ref` = buňka pásu. */
   BELT: 0,
-  /** Vyložený v odkládací zóně, čeká na pás. `ref` = objekt. */
+  /** Vyložený ve stanici, čeká na pás. `ref` = objekt. */
   PENDING: 1,
   /** Ve vyzvedávací zóně. `ref` = objekt. */
   ZONE: 2,
@@ -45,15 +46,26 @@ export const Loc = {
 
 export const MAX_BOXES = 3
 
+/** Co jede po pásu: box z kontroly, nebo odbavený kufr. */
+export const Item = { TRAY: 0, BAG: 1 } as const
+
+/** Druh a společnost jako jeden bit, aby šel cíl pásu ověřit maskou. */
+export function itemBit(kind: number, airline: number): number {
+  return 1 << (kind * 8 + airline)
+}
+export const TRAY_MASK = 0xff
+export const BAG_MASK = 0xff00
+
 const PERSON_KEYS = [
   'stage', 'state', 'tile', 'to', 'prog', 'dur', 'station', 'slot', 'timer', 'chain',
   'flight', 'boxes', 'box0', 'box1', 'box2', 'problem', 'look', 'trays',
+  'airline', 'bag',
 ] as const
-const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last'] as const
+const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 'flight'] as const
 export const CELL_KEYS = [
   'obj', 'tile', 'dir', 'from', 'item', 'prog', 'slow', 'split', 'next',
   'in0', 'in1', 'in2', 'out0', 'out1', 'out2',
-  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach',
+  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes',
 ] as const
 
 export type PersonKey = (typeof PERSON_KEYS)[number]
@@ -75,7 +87,7 @@ export interface Porter {
 }
 
 /** Proč objekt nefunguje. */
-export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | null
+export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | 'gate' | null
 
 export interface GameObject {
   id: number
@@ -86,6 +98,11 @@ export interface GameObject {
   rot: number
   /** Lidé přistupují z levé strany směru místo pravé. */
   flip: boolean
+  /** Společnost přepážky, gatu a nakládky, jinak -1. */
+  airline: number
+  /** Rozdělovač: společnost, kterou posílá do větve `filterOut` (0 rovně, 1 vpravo, 2 vlevo). -1 = bez filtru. */
+  filter: number
+  filterOut: number
   tiles: number[]
   /** Pole, na kterých stojí obsluhovaní. */
   spots: number[]
@@ -125,21 +142,51 @@ export interface GameObject {
 
 export interface Flight {
   id: number
-  airline: string
+  contract: number
+  airline: number
+  reward: number
+  bagShare: number
+  boxesMin: number
+  boxesMax: number
   total: number
   spawned: number
   boarded: number
+  /** Odbavené kufry cestujících a z nich ty už naložené. */
+  bags: number
+  loaded: number
   startTick: number
   gate: number
 }
 
+export interface Departure {
+  airline: number
+  flight: number
+  reward: number
+}
+
 export class World {
   readonly data: GameData
+  /** Stavění zdarma a vše odemčené. Pro testy a ladicí scény. */
+  readonly sandbox: boolean
   readonly rng: Rng
-  readonly width: number
-  readonly height: number
-  readonly wallX: number
+  width: number
+  height: number
+  wallX: number
+  /** O kolik polí se mapa rozšířila doleva a nahoru. */
+  originX = 0
+  originY = 0
+  parcels = 0
   contracts: Contract[]
+  offers: Contract[] = []
+  nextContractId = 1
+  money: number
+  reputation = 0
+  /** Odměny za lety od začátku herního dne. */
+  incomeToday = 0
+  /** Spojky, rozdělovače a křížení. */
+  sortingUnlocked: boolean
+  /** Odlety od posledního vyzvednutí, pro hlášení hráči. Neukládají se. */
+  departures: Departure[] = []
   tick = 0
   /** Zvýší se s každou změnou mapy, zneplatní flow fieldy. */
   version = 1
@@ -148,12 +195,12 @@ export class World {
   byKind = new Map<Kind, GameObject[]>()
   nextObjectId = 1
   /** Id objektu na poli, 0 = volno. */
-  objectAt: Int32Array
-  walkable: Uint8Array
-  staffWalkable: Uint8Array
+  objectAt = new Int32Array(0)
+  walkable = new Uint8Array(0)
+  staffWalkable = new Uint8Array(0)
   /** Která fronta zabírá pole a kolikáté místo to je. */
-  chainOwner: Int32Array
-  chainPos: Int32Array
+  chainOwner = new Int32Array(0)
+  chainPos = new Int32Array(0)
 
   people = new Pool<PersonKey>(PERSON_KEYS)
   boxes = new Pool<BoxKey>(BOX_KEYS)
@@ -173,28 +220,40 @@ export class World {
 
   flights = new Map<number, Flight>()
   nextFlightId = 1
-  nextContract = 0
   nextEntrance = 0
   stats = { spawned: 0, boarded: 0, departed: 0 }
   /** Tiky nástupů za poslední minutu. */
   log: number[] = []
 
-  constructor(data: GameData, contracts: Contract[], seed: number) {
+  constructor(data: GameData, contracts: Contract[], seed: number, sandbox = true) {
     this.data = data
-    this.contracts = contracts
+    this.sandbox = sandbox
+    this.sortingUnlocked = sandbox
+    this.money = data.moneyStart
+    this.contracts = contracts.map((c) => ({ ...c, id: this.nextContractId++ }))
     this.rng = new Rng(seed)
     this.width = data.map.width
     this.height = data.map.height
     this.wallX = data.map.wallX
+    this.traysTotal = data.traysStart
+    this.traysLoose = data.traysStart
+    this.resizeMaps()
+  }
+
+  /** Založí pole velikosti mapy a zapíše do nich objekty a fronty. */
+  resizeMaps(): void {
     const n = this.width * this.height
     this.objectAt = new Int32Array(n)
     this.walkable = new Uint8Array(n)
-    for (let t = 0; t < n; t++) this.walkable[t] = t % this.width === this.wallX ? 0 : 1
-    this.staffWalkable = this.walkable.slice()
-    this.traysTotal = data.traysStart
-    this.traysLoose = data.traysStart
     this.chainOwner = new Int32Array(n)
     this.chainPos = new Int32Array(n)
+    for (let t = 0; t < n; t++) this.walkable[t] = t % this.width === this.wallX ? 0 : 1
+    for (const o of this.objects.values()) {
+      for (const t of o.tiles) { this.objectAt[t] = o.id; this.walkable[t] = 0 }
+      o.chain.forEach((t, k) => { this.chainOwner[t] = o.id; this.chainPos[t] = k })
+    }
+    this.staffWalkable = this.walkable.slice()
+    for (const o of this.objects.values()) if (o.kind === 'frame') this.staffWalkable[o.tiles[0]] = 1
   }
 
   ofKind(kind: Kind): GameObject[] {

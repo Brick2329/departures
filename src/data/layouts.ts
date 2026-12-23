@@ -16,6 +16,16 @@ export const basicLine: Placement[] = [
   ['reclaim', 13, 4, 0],
   ['frame', 10, 8, 0],
   ['gate', 15, 10, 0, true],
+  // Cesta odbavených kufrů od přepážky k nakládce.
+  ['belt', 4, 12, 0],
+  ['belt', 5, 12, 0],
+  ['belt', 6, 12, 0],
+  ['belt', 7, 12, 0],
+  ['belt', 8, 12, 0],
+  ['tunnel', 9, 12, 0],
+  ['belt', 11, 12, 0],
+  ['belt', 12, 12, 0],
+  ['loader', 13, 12, 0],
 ]
 
 /** Dvě odkládací zóny přes spojku do jednoho rentgenu a přes rozdělovač do dvou vyzvedávacích. */
@@ -43,6 +53,14 @@ export const branchedLine: Placement[] = [
   ['reclaim', 14, 1, 0],
   ['frame', 10, 8, 0],
   ['gate', 15, 10, 0, true],
+  ['belt', 3, 13, 0],
+  ['belt', 4, 13, 0],
+  ['belt', 7, 13, 0],
+  ['belt', 8, 13, 0],
+  ['tunnel', 9, 13, 0],
+  ['belt', 11, 13, 0],
+  ['belt', 12, 13, 0],
+  ['loader', 13, 13, 0],
 ]
 
 /** Základní linky pod sebou, každá na 14 řádcích mapy široké 40 polí se stěnou ve sloupci 20. */
@@ -55,7 +73,21 @@ export function stressLines(count: number): Placement[] {
       ['returns', 13, y + 4], ['deposit', 14, y + 4], ['belt', 16, y + 4], ['belt', 17, y + 4], ['belt', 18, y + 4],
       ['xray', 19, y + 4], ['belt', 22, y + 4], ['reclaim', 23, y + 4],
       ['frame', 20, y + 8], ['gate', 28, y + 10, 0, true],
+      ['tunnel', 19, y + 12], ['loader', 26, y + 12],
     )
+    for (const x of [4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25]) out.push(['belt', x, y + 12])
   }
   return out
 }
+
+/** Dvě společnosti se společným pásem kufrů, za tunelem je rozdělí rozdělovač. */
+export const sharedLine: Placement[] = [
+  ['entrance', 0, 7], ['counter', 1, 12, 0, true], ['counter', 5, 12, 0, true],
+  ['belt', 3, 12], ['belt', 4, 12], ['belt', 7, 12], ['belt', 8, 12], ['tunnel', 9, 12], ['belt', 11, 12],
+  ['splitter', 12, 12], ['loader', 13, 12],
+  ['belt', 12, 11, 3], ['belt', 12, 10, 3], ['belt', 12, 9, 3], ['belt', 12, 8, 3], ['belt', 12, 7, 3], ['belt', 12, 6, 3], ['belt', 12, 5, 3],
+  ['loader', 12, 3, 3],
+  ['gate', 15, 1, 0, true], ['gate', 15, 9, 0, true],
+  ['returns', 4, 2], ['deposit', 5, 1, 0, true], ['belt', 7, 1], ['belt', 8, 1], ['xray', 9, 1], ['reclaim', 12, 1],
+  ['frame', 10, 7],
+]

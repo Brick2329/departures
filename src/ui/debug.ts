@@ -9,13 +9,15 @@ const GLOBALS: [GlobalField, string][] = [
   ['beltSpeed', 'Pás (pole/s)'], ['walkSpeed', 'Chůze (pole/s)'], ['arrivalWindow', 'Příchody letu (s)'],
   ['turnaround', 'Pauza mezi lety (s)'], ['returnCapacity', 'Boxů u vratného bodu'],
   ['returnRange', 'Dosah vratného bodu'], ['reclaimLimit', 'Prázdných boxů u výstupu'], ['porterCarry', 'Nosič uveze'],
-  ['porterSeconds', 'Nakládání nosiče (s)'], ['dayLength', 'Herní den (s)'], ['boxesMin', 'Boxů nejméně'], ['boxesMax', 'Boxů nejvíc'],
+  ['porterSeconds', 'Nakládání nosiče (s)'], ['dayLength', 'Herní den (s)'], ['loaderRange', 'Dosah nakládky'],
 ]
+
+export type Scene = 'empty' | 'line' | 'branched' | 'shared' | 'stress'
 
 export interface DebugActions {
   tune: (c: Command) => void
   /** Nová hra s upravenými rozměry. */
-  restart: (data: GameData, scene: 'empty' | 'line' | 'branched' | 'stress') => void
+  restart: (data: GameData, scene: Scene) => void
 }
 
 /** Ladicí panel vývojové verze. */
@@ -60,14 +62,19 @@ export class Debug {
         button('Prázdná', () => this.actions.restart(next, 'empty')),
         button('Základní linka', () => this.actions.restart(next, 'line')),
         button('Rozvětvená', () => this.actions.restart(next, 'branched')),
+        button('Dvě společnosti', () => this.actions.restart(next, 'shared')),
         button('Zátěž 1000 lidí', () => this.actions.restart(next, 'stress'))),
+      el('p', { className: 'small' }, 'Ve scénách je stavění zdarma a hra se neukládá.'),
+      el('div', { className: 'row' },
+        button('+50 000 Kč', () => this.actions.tune({ type: 'grant', money: 50_000, reputation: 0 })),
+        button('+100 reputace', () => this.actions.tune({ type: 'grant', money: 0, reputation: 100 }))),
       el('h3', {}, 'Platí hned'),
       el('table', {}, ...GLOBALS.map(([f, name]) => el('tr', {}, el('td', {}, name), el('td', {}, live(null, f, data[f]))))),
       el('table', {},
-        el('tr', {}, ...['', 'Čas (s)', 'Míst', 'Fronta', 'Mzda'].map((t) => el('th', {}, t))),
-        ...kinds.filter(([, d]) => d.seconds > 0 || d.slots > 0 || d.queue > 0 || d.wage > 0).map(([k, d]) => el('tr', {},
+        el('tr', {}, ...['', 'Čas (s)', 'Míst', 'Fronta', 'Mzda', 'Cena'].map((t) => el('th', {}, t))),
+        ...kinds.map(([k, d]) => el('tr', {},
           el('td', {}, NAMES[k as Kind]),
-          ...(['seconds', 'slots', 'queue', 'wage'] as const).map((f) => el('td', {}, d[f] > 0 ? live(k as Kind, f, d[f]) : ''))))),
+          ...(['seconds', 'slots', 'queue', 'wage', 'price'] as const).map((f) => el('td', {}, d[f] > 0 ? live(k as Kind, f, d[f]) : ''))))),
       el('h3', {}, 'Rozměry, platí po spuštění scény'),
       el('table', {},
         el('tr', {}, el('td', {}, 'Boxů na začátku'), el('td', {}, size(next.traysStart, (v) => { next.traysStart = v }))),

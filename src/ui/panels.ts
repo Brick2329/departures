@@ -1,12 +1,13 @@
 import { airlines } from '../data/airlines.ts'
+import { contractDefs, type Contract } from '../data/contracts.ts'
 import type { Kind } from '../data/objects.ts'
-import { Problem, TICKS_PER_SECOND } from '../sim/state.ts'
+import { Problem } from '../sim/state.ts'
 import type { BuildError } from '../sim/world/build.ts'
 import type { GameData } from '../data/game.ts'
 import type { Info, MapObject } from '../worker/protocol.ts'
-import { button, byId, el } from './dom.ts'
+import { button, byId, el, logo } from './dom.ts'
 import { loadOf } from './load.ts'
-import { NAMES } from './names.ts'
+import { czk, NAMES } from './names.ts'
 
 const SPEEDS = [0, 1, 2, 4]
 
@@ -17,6 +18,9 @@ const ERRORS: Record<BuildError, string> = {
   noRoomForPeople: 'Lidé by neměli kam ustoupit.',
   notFound: 'Objekt už neexistuje.',
   badValue: 'Tuhle hodnotu nejde použít.',
+  noMoney: 'Na to nemáš dost peněz.',
+  locked: 'Odemkne se s kontraktem druhé společnosti.',
+  reserve: 'Musí ti zbýt na základní linku.',
 }
 export const errorText = (e: BuildError): string => ERRORS[e]
 
@@ -24,14 +28,18 @@ const MISSING = ['Chybí přepážka', 'Chybí odkládací zóna', 'Chybí magne
 const NO_PATH = ['K přepážce', 'K odkládací zóně', 'K rámu', 'K vyzvedávací zóně', 'Ke gatu']
 
 /** Kroky první linky. Pás se počítá, až když spojuje odkládání s vyzvednutím. */
-const STEPS: [Kind, string][] = [
+const STEPS: [Kind | 'bags', string][] = [
   ['entrance', 'Vstup'], ['counter', 'Přepážka'], ['deposit', 'Odkládací zóna'], ['returns', 'Vratný bod boxů'], ['xray', 'Rentgen ve stěně'],
   ['reclaim', 'Vyzvedávací zóna'], ['belt', 'Pásy mezi nimi'], ['frame', 'Rám ve stěně'], ['gate', 'Gate'],
+  ['tunnel', 'Tunel kufrů ve stěně'], ['loader', 'Nakládka u gatu'], ['bags', 'Pás kufrů od přepážky'],
 ]
-const HINTS: Partial<Record<Kind, string>> = {
+const HINTS: Partial<Record<Kind | 'bags', string>> = {
   belt: 'Táhni myší od odkládání k rentgenu a od rentgenu k vyzvednutí.',
   xray: 'Přilne ke stěně. Vlevo přijímá boxy, vpravo je pouští.',
   returns: 'Dej ho k odkládání. Bere si odtud boxy a nosič je sem vozí zpátky.',
+  tunnel: 'Přilne ke stěně. Projedou jím jen odbavené kufry.',
+  loader: 'Dej ji do 3 polí od gatu. Převezme jeho společnost.',
+  bags: 'Táhni od přepážky k tunelu a od tunelu k nakládce.',
   frame: 'Přilne ke stěně. Cestující jím projdou zleva doprava.',
 }
 
@@ -40,9 +48,8 @@ const ISSUES = {
   belt: 'Není spojená pásem přes rentgen s vyzvednutím.',
   returns: 'Nemá v dosahu vratný bod boxů.',
   deposit: 'V dosahu není žádná odkládací zóna.',
+  gate: 'V dosahu není žádný gate.',
 }
-
-const czk = (n: number): string => `${n.toLocaleString('cs-CZ')} Kč`
 
 export interface PanelActions {
   setSpeed: (v: number) => void
@@ -51,14 +58,37 @@ export interface PanelActions {
   remove: () => void
   toggleOverlay: () => void
   addTrays: (count: number) => void
+  assign: (airline: number) => void
+  filter: (airline: number, out: number) => void
+  accept: (id: number) => void
+  endContract: (id: number) => void
+  expand: (dir: number) => void
+  previewLand: (dir: number | null) => void
+  newGame: () => void
+  resumeGame: () => void
+  exportGame: () => void
+  importGame: (file: File) => void
 }
 
+const TABS = ['contracts', 'land', 'menu'] as const
+export type Tab = (typeof TABS)[number]
+
+const SIDES = ['Vpravo', 'Dole', 'Vlevo', 'Nahoře']
+const ARROWS = ['→', '↓', '←', '↑']
+
+export const flightCode = (airline: number, id: number): string => `${airlines[airline]?.code ?? '?'} ${100 + id}`
+
 export class Panels {
-  private readonly stats: Record<'time' | 'flow' | 'people' | 'departed' | 'trays' | 'wages', HTMLElement>
+  private readonly stats: Record<'money' | 'reputation' | 'income' | 'wages' | 'flow' | 'trays', HTMLElement>
+  private readonly tabs: Record<Tab, HTMLButtonElement>
+  private savedAt = 0
+  /** Co je v panelech vypsané. Překreslí se jen po změně, aby se neztratilo kliknutí. */
+  private readonly shown = new Map<string, string>()
   private readonly speeds: HTMLButtonElement[]
   private readonly overlay: HTMLButtonElement
   private readonly actions: PanelActions
   private toast = ''
+  private toastClass = ''
   private toastTimer = 0
   private problems: string[] = []
   private warnings: string[] = []
@@ -66,21 +96,46 @@ export class Panels {
   constructor(actions: PanelActions, openDebug: (() => void) | null) {
     this.actions = actions
     const stat = () => el('b', {}, '0')
-    this.stats = { time: stat(), flow: stat(), people: stat(), departed: stat(), trays: stat(), wages: stat() }
+    this.stats = { money: stat(), reputation: stat(), income: stat(), wages: stat(), flow: stat(), trays: stat() }
+    const tab = (t: Tab, name: string, key = '') => button(name, () => this.toggleTab(t), key)
+    this.tabs = { contracts: tab('contracts', 'Kontrakty', 'K'), land: tab('land', 'Pozemek'), menu: tab('menu', 'Hra') }
     this.overlay = button('Vytížení', actions.toggleOverlay, 'Q')
     this.speeds = SPEEDS.map((v) => button(v === 0 ? 'Pauza' : `${v}×`, () => actions.setSpeed(v), v === 0 ? 'Mezerník' : ''))
     byId('top').append(
       el('h1', {}, 'Departures'),
       el('div', { className: 'speeds' }, ...this.speeds),
-      el('span', { className: 'stat' }, 'Čas', this.stats.time),
-      el('span', { className: 'stat', title: 'Kolik lidí nastoupilo za poslední minutu simulace' }, 'Cestující za minutu', this.stats.flow),
-      el('span', { className: 'stat' }, 'Na letišti', this.stats.people),
-      el('span', { className: 'stat' }, 'Odletělo', this.stats.departed),
-      el('span', { className: 'stat', title: 'Boxy připravené u vratných bodů ze všech, které máš' }, 'Volné boxy', this.stats.trays),
-      el('span', { className: 'stat', title: 'Mzdy za herní den, platí se na jeho konci' }, 'Mzdy za den', this.stats.wages),
-      el('div', { className: 'right row' }, this.overlay, openDebug && button('Ladění', openDebug)),
+      el('span', { className: 'stat' }, 'Peníze', this.stats.money),
+      el('span', { className: 'stat', title: 'Roste o každého cestujícího, který odletí' }, 'Reputace', this.stats.reputation),
+      el('span', { className: 'stat', title: 'Odměny za lety od začátku herního dne' }, 'Dnes', this.stats.income),
+      el('span', { className: 'stat', title: 'Mzdy za herní den, platí se na jeho konci' }, 'Mzdy', this.stats.wages),
+      el('span', { className: 'stat', title: 'Kolik lidí nastoupilo za poslední minutu simulace' }, 'Lidí/min', this.stats.flow),
+      el('span', { className: 'stat', title: 'Boxy připravené u vratných bodů ze všech, které máš' }, 'Boxy', this.stats.trays),
+      el('div', { className: 'right row' }, this.tabs.contracts, this.tabs.land, this.overlay, this.tabs.menu, openDebug && button('Ladění', openDebug)),
     )
     this.showOverlay(false)
+    this.toggleTab(null)
+  }
+
+  /** Otevře jeden panel vlevo, podruhé ho zavře. */
+  toggleTab(tab: Tab | null): void {
+    for (const t of TABS) {
+      const open = t === tab && byId(t).hidden
+      byId(t).hidden = !open
+      this.tabs[t].setAttribute('aria-pressed', String(open))
+    }
+    this.actions.previewLand(null)
+  }
+
+  /** Vrátí true, když se obsah od posledně změnil. */
+  private changed(key: string, value: unknown): boolean {
+    const text = JSON.stringify(value)
+    if (this.shown.get(key) === text) return false
+    this.shown.set(key, text)
+    return true
+  }
+
+  showSaved(at: number): void {
+    this.savedAt = at
   }
 
   showSpeed(v: number): void {
@@ -97,7 +152,7 @@ export class Panels {
     const box = byId('load')
     if (box.hidden) return
     const status = new Map(info.status.map((s) => [s.id, s]))
-    const kinds: Kind[] = ['counter', 'deposit', 'xray', 'frame', 'reclaim', 'gate', 'returns']
+    const kinds: Kind[] = ['counter', 'deposit', 'xray', 'frame', 'reclaim', 'gate', 'returns', 'tunnel', 'loader']
     const rows = kinds.flatMap((kind) => {
       const list = objects.filter((o) => o.kind === kind).map((o) => status.get(o.id)).filter((s) => s !== undefined)
       if (list.length === 0) return []
@@ -115,37 +170,51 @@ export class Panels {
       rows.length ? el('table', {}, el('tr', {}, ...['', 'Pracuje', 'Stojí', 'Mzda'].map((t) => el('th', {}, t))), ...rows) : el('p', {}, 'Zatím tu nic nestojí.'),
       el('p', { className: 'legend' },
         el('i', { className: 'good' }), 'plynule ', el('i', { className: 'busy' }), 'na hraně ', el('i', { className: 'jam' }), 'stojí'),
-      el('p', { className: 'legend' }, `Den ${info.day}, zaplaceno celkem ${czk(info.wages.paid)}`),
+el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} lidí, odletělo letů: ${info.departed}`),
+      el('p', { className: 'legend' }, `Mzdy zaplacené celkem ${czk(info.wages.paid)}`),
     )
   }
 
-  update(info: Info, selected: MapObject | null, slots: number, gates: number[]): void {
-    const s = Math.floor(info.tick / TICKS_PER_SECOND)
-    this.stats.time.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-    this.stats.flow.textContent = String(info.perMinute)
-    this.stats.people.textContent = String(info.people)
-    this.stats.departed.textContent = String(info.departed)
-    this.stats.trays.textContent = `${info.trays.ready} z ${info.trays.total}`
+  update(info: Info, selected: MapObject | null, slots: number, objects: MapObject[], data: GameData): void {
+    this.stats.money.textContent = info.sandbox ? 'volné stavění' : czk(info.money)
+    this.stats.money.className = info.money < 0 && !info.sandbox ? 'minus' : ''
+    this.stats.reputation.textContent = String(info.reputation)
+    this.stats.income.textContent = czk(info.incomeToday)
     this.stats.wages.textContent = czk(info.wages.perDay)
-    this.updateBoard(info, gates)
-    this.updateInspector(info, selected, slots)
+    this.stats.flow.textContent = String(info.perMinute)
+    this.stats.trays.textContent = `${info.trays.ready}/${info.trays.total}`
+    this.updateContracts(info)
+    this.updateLand(info, data)
+    this.updateMenu(info)
+    const gates = objects.filter((o) => o.kind === 'gate')
+    this.updateBoard(info, gates.map((g) => g.id))
+    this.updateInspector(info, selected, slots, data)
 
     const warnings: string[] = []
     this.problems = info.blockers.flatMap((b) => {
       if (b.problem === Problem.NO_TRAYS) { warnings.push(`Došly boxy, u odkládání čeká lidí: ${b.count}`); return [] }
-      const what = b.problem === Problem.NO_STATION ? MISSING[b.stage]
+      const company = airlines[b.airline]?.name ?? ''
+      const what = b.problem === Problem.NO_BAG_ROUTE ? `Od přepážky ${company} nevedou kufry přes tunel k nakládce`
+        : b.problem === Problem.NO_STATION ? MISSING[b.stage] + (b.stage === 0 || b.stage === 5 ? ` společnosti ${company}` : '')
         : b.problem === Problem.NO_PATH ? `${NO_PATH[b.stage]} nevede cesta`
         : b.problem === Problem.NO_RETURNS ? 'Odkládací zóna nemá v dosahu vratný bod boxů'
         : 'Odkládací zóna není spojená pásem přes rentgen s vyzvednutím'
       return `${what}. Čeká lidí: ${b.count}`
     })
-    if (info.stranded > 0) this.problems.push(`Boxy bez cesty k vyzvednutí: ${info.stranded}`)
-    this.warnings = warnings
+    if (info.stranded > 0) this.problems.push(`Boxy nebo kufry bez cesty k cíli: ${info.stranded}`)
+    // Kontrakt bez gatu nic neposílá a hráč by nevěděl proč.
+    for (const a of new Set(info.contracts.map((c) => c.airline))) {
+      if (gates.length > 0 && !gates.some((g) => g.airline === a)) warnings.push(`${airlines[a].name} nemá gate, její lety nepřiletí`)
+    }
+    this.warnings = warnings.slice(0, 3)
+    const last = info.departures[info.departures.length - 1]
+    if (last) this.say(`Let ${flightCode(last.airline, last.flight)} odletěl, +${czk(last.reward)}`, 'good')
     this.drawNotice()
   }
 
-  say(text: string): void {
+  say(text: string, kind = ''): void {
     this.toast = text
+    this.toastClass = kind
     clearTimeout(this.toastTimer)
     this.toastTimer = window.setTimeout(() => { this.toast = ''; this.drawNotice() }, 2500)
     this.drawNotice()
@@ -155,28 +224,28 @@ export class Panels {
     byId('notice').replaceChildren(
       ...this.problems.slice(0, 3).map((p) => el('div', { className: 'problem' }, p)),
       ...this.warnings.map((p) => el('div', { className: 'warning' }, p)),
-      ...(this.toast ? [el('div', {}, this.toast)] : []),
+      ...(this.toast ? [el('div', { className: this.toastClass }, this.toast)] : []),
     )
   }
 
   private updateBoard(info: Info, gates: number[]): void {
     const rows = info.flights.slice(0, 8).map((f) => {
       const airline = airlines[f.airline]
-      const code = el('td', {}, el('span', { className: 'code', title: airline?.name ?? '' }, `VA ${100 + f.id}`))
-      ;(code.firstChild as HTMLElement).style.borderColor = airline?.color ?? '#fff'
+      const code = el('td', {}, el('span', { className: 'code', title: airline?.name ?? '' }, flightCode(f.airline, f.id)))
+      if (airline) (code.firstChild as HTMLElement).prepend(logo(airline, 14), ' ')
       const gate = gates.indexOf(f.gate) + 1
-      return el('tr', {}, code, el('td', {}, gate ? String(gate) : 'chybí'), el('td', {}, String(f.outside)), el('td', {}, `${f.boarded}/${f.total}`))
+      return el('tr', {}, code, el('td', {}, gate ? String(gate) : 'chybí'), el('td', {}, String(f.outside)), el('td', {}, `${f.boarded}/${f.total}`), el('td', {}, `${f.loaded}/${f.bags}`))
     })
     byId('board').replaceChildren(
       el('h2', {}, 'ODLETY'),
       rows.length
-        ? el('table', {}, el('tr', {}, ...['Let', 'Gate', 'Venku', 'Na palubě'].map((t) => el('th', {}, t))), ...rows)
+        ? el('table', {}, el('tr', {}, ...['Let', 'Gate', 'Venku', 'Lidé', 'Kufry'].map((t) => el('th', {}, t))), ...rows)
         : el('p', { className: 'note' }, 'Žádný let. Postav gate.'),
       ...(info.flights.length > 8 ? [el('p', { className: 'note' }, `a další lety: ${info.flights.length - 8}`)] : []),
     )
   }
 
-  private updateInspector(info: Info, o: MapObject | null, slots: number): void {
+  private updateInspector(info: Info, o: MapObject | null, slots: number, data: GameData): void {
     const box = byId('inspector')
     box.hidden = !o
     const s = info.selected
@@ -187,9 +256,11 @@ export class Panels {
     if (queues) facts.push([line, o.chain.length ? `${s.queue} z ${o.chain.length}` : String(s.queue)])
     if (queues && o.kind !== 'gate') facts.push(['Na cestě sem', String(s.coming)])
     if (slots > 0) facts.push(['Obsazená místa', `${s.busy} z ${slots}`])
-    if (['deposit', 'xray', 'reclaim', 'belt', 'merger', 'splitter', 'crossing'].includes(o.kind)) facts.push(['Boxy uvnitř', String(s.boxes)])
+    if (['deposit', 'xray', 'reclaim', 'belt', 'merger', 'splitter', 'crossing', 'tunnel', 'loader'].includes(o.kind)) facts.push(['Věcí uvnitř', String(s.boxes)])
     if (slots > 0 || o.kind === 'gate') facts.push(['Lidí za minutu', String(s.perMinute)])
     if (o.kind === 'xray') facts.push(['Boxů za minutu', String(s.perMinute)])
+    if (o.kind === 'loader') facts.push(['Kufrů za minutu', String(s.perMinute)])
+    if (data.objects[o.kind].wage) facts.push(['Mzda za den', czk(data.objects[o.kind].wage * data.objects[o.kind].staff)])
     const st = info.status.find((x) => x.id === o.id)
     if (o.kind === 'returns') facts.push(['Připravené boxy', String(st?.trays ?? 0)], ['Boxů ve skladu', String(info.trays.loose)])
     if (o.kind === 'reclaim') facts.push(['Prázdné boxy k odvozu', String(st?.trays ?? 0)])
@@ -198,16 +269,16 @@ export class Panels {
       if (o.kind !== 'returns' && o.kind !== 'gate') facts.push(['Stojí, nemá kam dál', `${Math.round(st.blocked * 100)} %`])
     }
     // Tlačítka zůstávají stejná, jinak by se kliknutí mohlo ztratit při obnovení.
-    if (box.dataset.id !== String(o.id)) {
-      box.dataset.id = String(o.id)
-      const fixed = o.kind === 'xray' || o.kind === 'frame' || o.kind === 'returns'
+    const companies = [...new Set([...info.contracts.map((c) => c.airline), ...(o.airline >= 0 ? [o.airline] : []), ...(o.filter >= 0 ? [o.filter] : [])])].sort()
+    if (this.changed('inspector', [o.id, o.rot, o.airline, o.filter, o.filterOut, companies, info.sandbox])) {
+      const fixed = ['xray', 'frame', 'returns', 'tunnel'].includes(o.kind)
       box.replaceChildren(
-        el('h2', {}, NAMES[o.kind]), el('div', {}),
+        el('h2', {}, NAMES[o.kind]), el('div', {}), ...this.choices(o, companies),
         el('div', { className: 'row' },
           fixed ? null : button('Otočit (R)', this.actions.rotate),
           button('Přesunout (M)', this.actions.move),
-          button('Zbourat (Del)', this.actions.remove),
-          o.kind === 'returns' ? button('Přidat 5 boxů', () => this.actions.addTrays(5)) : null),
+          button(info.sandbox ? 'Zbourat (Del)' : `Zbourat, +${czk(data.objects[o.kind].price)} (Del)`, this.actions.remove),
+          o.kind === 'returns' ? button(info.sandbox ? 'Přidat 5 boxů' : `Koupit 5 boxů, ${czk(5 * data.trayPrice)}`, () => this.actions.addTrays(5)) : null),
       )
     }
     box.children[1].replaceChildren(
@@ -216,12 +287,100 @@ export class Panels {
     )
   }
 
+  /** Výběr společnosti u přepážky a gatu, filtr u rozdělovače. */
+  private choices(o: MapObject, companies: number[]): HTMLElement[] {
+    const pick = (name: string, a: number, on: boolean, act: () => void) => {
+      const b = button(airlines[a] ? logo(airlines[a]) : null, act)
+      b.append(name)
+      b.setAttribute('aria-pressed', String(on))
+      return b
+    }
+    if (o.kind === 'counter' || o.kind === 'gate') {
+      return [el('h3', {}, 'Společnost'), el('div', { className: 'choice' },
+        ...companies.map((a) => pick(airlines[a].name, a, o.airline === a, () => this.actions.assign(a))))]
+    }
+    if (o.kind === 'loader' && airlines[o.airline]) {
+      return [el('div', { className: 'choice' }, logo(airlines[o.airline]), `${airlines[o.airline].name}, podle gatu`)]
+    }
+    if (o.kind !== 'splitter') return []
+    return [
+      el('h3', {}, 'Filtr'),
+      el('div', { className: 'choice' }, pick('Bez filtru', -1, o.filter < 0, () => this.actions.filter(-1, o.filterOut)),
+        ...companies.map((a) => pick(airlines[a].name, a, o.filter === a, () => this.actions.filter(a, o.filterOut)))),
+      ...(o.filter < 0 ? [] : [
+        el('h3', {}, 'Vybraná společnost jede'),
+        el('div', { className: 'choice' }, ...[2, 0, 1].map((out) => pick(ARROWS[(o.rot + [0, 1, 3][out]) % 4], -1, o.filterOut === out, () => this.actions.filter(o.filter, out)))),
+      ]),
+    ]
+  }
+
+  private updateContracts(info: Info): void {
+    const box = byId('contracts')
+    if (box.hidden || !this.changed('contracts', [info.contracts.map((c) => c.id), info.offers.map((c) => c.id), info.reputation])) return
+    const card = (c: Contract, act: HTMLButtonElement) => el('article', { className: 'contract' },
+      el('header', {}, logo(airlines[c.airline]), `${airlines[c.airline].name}, ${contractDefs[c.kind].name.toLowerCase()}`),
+      el('p', {}, el('b', {}, czk(c.reward * c.passengers)), ` za let, ${c.passengers} lidí`),
+      el('p', {}, `Kufr má ${c.bagShare} % lidí, boxů ${c.boxesMin}–${c.boxesMax} na osobu`), act)
+    const next = [...Object.values(contractDefs).map((d) => [d.reputation, `kontrakt ${d.name}`] as const), ...airlines.map((a) => [a.reputation, a.name] as const)]
+      .filter(([r]) => r > info.reputation).sort((a, b) => a[0] - b[0])[0]
+    box.replaceChildren(
+      el('h2', {}, 'Kontrakty'),
+      ...(info.contracts.length ? [] : [el('p', {}, 'Žádný kontrakt neběží. Přijmi některou z nabídek.')]),
+      ...info.contracts.map((c) => card(c, button('Ukončit', () => this.actions.endContract(c.id)))),
+      el('h3', {}, 'Nabídky'),
+      ...(info.offers.length ? [] : [el('p', { className: 'small' }, 'Další nabídky přijdou s vyšší reputací.')]),
+      ...info.offers.map((c) => card(c, button('Přijmout', () => this.actions.accept(c.id)))),
+      el('p', { className: 'small' }, (next ? `Při reputaci ${next[0]}: ${next[1]}. ` : '') + 'Nabídky se mění každý herní den. Každá společnost potřebuje svou přepážku, gate a nakládku.'),
+    )
+  }
+
+  private updateLand(info: Info, data: GameData): void {
+    const box = byId('land')
+    if (box.hidden || !this.changed('land', [info.land, info.sandbox, info.land.map((p) => p <= info.money)])) return
+    const { rows, cols } = data.land
+    box.replaceChildren(
+      el('h2', {}, 'Pozemek'),
+      el('p', {}, 'Parcela rozšíří celou jednu stranu letiště. Každá další je dražší a nejde vrátit.'),
+      el('div', { className: 'stack' }, ...[3, 0, 1, 2].map((dir) => {
+        const b = button(`${SIDES[dir]}, +${dir % 2 ? rows : cols} polí`, () => this.actions.expand(dir))
+        b.append(el('b', {}, info.sandbox ? 'zdarma' : czk(info.land[dir])))
+        b.disabled = !info.sandbox && info.land[dir] > info.money
+        b.onpointerenter = () => this.actions.previewLand(dir)
+        b.onpointerleave = () => this.actions.previewLand(null)
+        return b
+      })),
+    )
+  }
+
+  private updateMenu(info: Info): void {
+    const box = byId('menu')
+    const saved = this.savedAt ? new Date(this.savedAt).toLocaleTimeString('cs-CZ') : ''
+    if (box.hidden || !this.changed('menu', [saved, info.persist])) return
+    const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true })
+    file.onchange = () => { if (file.files?.[0]) this.actions.importGame(file.files[0]); file.value = '' }
+    // Nová hra přepíše uloženou, proto až na druhé kliknutí.
+    const fresh = button('Nová hra', () => {
+      if (fresh.dataset.sure) return this.actions.newGame()
+      fresh.dataset.sure = '1'
+      fresh.textContent = info.persist ? 'Opravdu? Tahle hra se ztratí' : 'Opravdu? Uložená hra se ztratí'
+    })
+    box.replaceChildren(
+      el('h2', {}, 'Hra'),
+      el('p', {}, info.persist ? `Ukládá se sama každých 15 s.${saved ? ` Naposledy v ${saved}.` : ''}` : 'Ladicí scéna se neukládá. Tvoje hra zůstala uložená.'),
+      el('div', { className: 'stack' },
+        info.persist ? null : button('Zpět do uložené hry', this.actions.resumeGame),
+        button('Exportovat do souboru', this.actions.exportGame),
+        button('Importovat ze souboru', () => file.click()),
+        fresh, file),
+    )
+  }
+
   updateGuide(objects: MapObject[], departed: number): void {
     const guide = byId('guide')
     if (departed > 0) { guide.hidden = true; return }
     guide.hidden = false
     const linked = objects.some((o) => o.kind === 'deposit' && o.usable)
-    const done = (k: Kind) => (k === 'belt' ? linked : objects.some((o) => o.kind === k))
+    const done = (k: Kind | 'bags') => (k === 'belt' ? linked : k === 'bags' ? objects.some((o) => o.kind === 'counter' && o.bags) : objects.some((o) => o.kind === k))
     const next = STEPS.find(([k]) => !done(k))?.[0]
     guide.replaceChildren(
       el('h2', {}, 'První linka'),

@@ -33,7 +33,7 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #top .stat b { font: 600 16px/1 var(--head); font-variant-numeric: tabular-nums; color: var(--text); margin-left: 4px; }
 #top .right { margin-left: auto; flex-wrap: nowrap; }
 
-#guide { position: fixed; left: 12px; top: 60px; width: 214px; }
+#left { position: fixed; left: 12px; top: 60px; width: 250px; max-height: calc(100vh - 150px); overflow: auto; display: grid; gap: 10px; }
 #guide ol { margin: 0; padding: 0; list-style: none; }
 #guide li { padding: 3px 0 3px 22px; position: relative; color: var(--muted); }
 #guide li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 10px; height: 10px; border: 2px solid var(--object); border-radius: 50%; }
@@ -50,7 +50,7 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #board th { text-align: left; font-weight: 400; color: #a5afbc; padding: 0 0 4px; }
 #board td { padding: 3px 0; border-top: 1px solid #38424f; }
 #board th:last-child, #board td:last-child { text-align: right; }
-#board .code { border-left: 4px solid; padding-left: 6px; }
+#board .code { white-space: nowrap; } #board .logo { vertical-align: -2px; }
 #board .note { margin: 6px 0 0; color: #c6ced8; }
 
 #load table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -66,24 +66,29 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #inspector .bad { color: var(--jam); margin: 0 0 8px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
 
+#bottom {
+  position: fixed; inset: auto 12px 12px; display: grid; gap: 8px; justify-items: center; pointer-events: none;
+}
 #tools {
-  position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-wrap: wrap;
-  justify-content: center; gap: 4px; max-width: calc(100vw - 24px); width: max-content;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; pointer-events: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px;
 }
-#tools button { border-color: transparent; padding: 6px 9px; }
-#tools kbd { font: 11px 'IBM Plex Mono', monospace; opacity: 0.7; margin-left: 5px; }
+#tools button { border-color: transparent; padding: 4px 8px; display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; column-gap: 5px; line-height: 1.25; }
+#tools kbd { font: 11px/1.6 'IBM Plex Mono', monospace; opacity: 0.7; }
+#tools small { grid-column: 1 / -1; font-size: 11px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+#tools .poor small { color: var(--jam); opacity: 1; }
+#tools .poor[aria-pressed='true'] small { color: inherit; }
+#tools .locked { color: var(--muted); cursor: not-allowed; }
 
-#hint { position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); color: var(--muted); font-size: 13px; background: #f3f5f1; padding: 0 8px; border-radius: 4px; pointer-events: none; }
-#notice {
-  position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); max-width: 640px;
-  display: grid; gap: 4px; justify-items: center; pointer-events: none;
-}
+#hint { color: var(--muted); font-size: 13px; background: #f3f5f1; padding: 0 8px; border-radius: 4px; }
+#hint:empty { display: none; }
+#notice { max-width: 640px; display: grid; gap: 4px; justify-items: center; }
 #notice div { background: var(--text); color: #fff; border-radius: 6px; padding: 6px 12px; }
 #notice .warning { background: var(--queue); color: var(--text); font-weight: 600; }
+#notice .good { background: var(--good); }
 #notice .problem { background: var(--jam); }
 
-#debug { position: fixed; left: 12px; bottom: 68px; top: 60px; width: 330px; overflow: auto; z-index: 2; user-select: text; }
+#debug { position: fixed; left: 12px; bottom: 80px; top: 60px; width: 330px; overflow: auto; z-index: 2; user-select: text; }
 #debug table { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 10px; }
 #debug th { text-align: left; font-weight: 500; color: var(--muted); }
 #debug td, #debug th { padding: 1px 3px 1px 0; }
@@ -92,4 +97,24 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #debug h3 { font: 600 13px var(--head); margin: 12px 0 4px; }
 #debug pre { font: 12px/1.5 'IBM Plex Mono', monospace; margin: 0; }
 
-@media (max-width: 1240px) { #guide { width: 180px; } #side { width: 276px; } #top { gap: 10px; font-size: 13px; padding: 0 10px; } #top button { padding: 4px 7px; } #top .stat b { font-size: 14px; } #load { font-size: 13px; } #tools kbd { display: none; } #tools button { padding: 6px 7px; } }
+.small { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.logo { flex: none; vertical-align: -4px; }
+.contract { border-top: 1px solid var(--line); padding: 8px 0; display: grid; gap: 2px; font-size: 13px; }
+.contract header { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; }
+.contract p { margin: 0; color: var(--muted); }
+.contract p b { color: var(--text); font-weight: 600; }
+.contract button { justify-self: start; margin-top: 4px; }
+#contracts h3, #inspector h3 { font: 600 13px var(--head); margin: 10px 0 6px; }
+#left .stack { display: grid; gap: 6px; }
+#left .stack button { text-align: left; display: flex; justify-content: space-between; gap: 8px; }
+#left > section > p { margin: 0 0 8px; font-size: 13px; }
+#top b.minus { color: var(--jam); }
+#inspector .choice { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+#inspector .choice button { display: flex; gap: 6px; align-items: center; padding: 4px 8px; }
+
+@media (max-width: 1240px) {
+  #left { width: 232px; } #side { width: 276px; }
+  #top { gap: 10px; font-size: 12px; padding: 0 10px; } #top h1 { display: none; } #top button { padding: 4px 6px; } #top .stat b { font-size: 13px; }
+  #load { font-size: 13px; }
+  #tools { font-size: 12px; } #tools kbd { display: none; } #tools button { padding: 4px 6px; grid-template-columns: auto; } #tools small { font-size: 10px; }
+}
