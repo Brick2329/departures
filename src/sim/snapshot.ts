@@ -1,9 +1,12 @@
-import { State, toTicks, type World } from './state.ts'
+import { Loc, State, toTicks, type World } from './state.ts'
 import { DX, DY } from './world/geometry.ts'
 
 /** Hlavička: tick, počet lidí, počet boxů na pásech. */
 export const HEADER = 3
-/** Na entitu: id, x, y, stav. */
+/** Příznaky přičtené ke stavu cestujícího: nemá kam jít, má věci u sebe. */
+export const STUCK = 32
+export const CARRIES = 64
+/** Na entitu: id, x, y, stav. U boxu je místo stavu 1 = po kontrole. */
 export const STRIDE = 4
 
 /**
@@ -29,8 +32,9 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     out[o] = i
     out[o + 1] = ax + ((b % width) - ax) * t + 0.5
     out[o + 2] = ay + (Math.floor(b / width) - ay) * t + 0.5
-    // Problém se přičítá jako stovky, aby ho šlo zobrazit bez další zprávy.
-    out[o + 3] = p.state[i] + (p.state[i] === State.CHOOSE ? p.problem[i] * 100 : 0)
+    const stuck = p.state[i] === State.CHOOSE && p.problem[i] > 0
+    const carries = p.boxes[i] === 0 || w.boxes.f.loc[p.box0[i]] === Loc.CARRIED
+    out[o + 3] = p.state[i] + (stuck ? STUCK : 0) + (carries ? CARRIES : 0)
     o += STRIDE
   }
 
@@ -41,7 +45,7 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   for (let i = 0; i < w.cellCount; i++) {
     if (c.item[i] < 0) continue
     // Do středu pole jede box směrem, odkud přijel, ze středu směrem pásu.
-    const t = Math.min(1, c.prog[i] / (c.slow[i] ? scanTicks : beltTicks)) - 0.5
+    const t = c.slow[i] ? scanned(c.prog[i], scanTicks, beltTicks) : Math.min(1, c.prog[i] / beltTicks) - 0.5
     const dir = t < 0 ? c.from[i] : c.dir[i]
     out[o] = c.item[i]
     out[o + 1] = (c.tile[i] % width) + 0.5 + DX[dir] * t
@@ -54,4 +58,12 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   out[1] = w.people.count
   out[2] = boxes
   return buffer
+}
+
+/** V rentgenu box dojede doprostřed, počká na sken a rychlostí pásu odjede. */
+function scanned(prog: number, scanTicks: number, beltTicks: number): number {
+  const half = Math.min(beltTicks, scanTicks) / 2
+  const left = scanTicks - prog
+  if (prog < half) return prog / half / 2 - 0.5
+  return left < half ? 0.5 - Math.max(0, left) / half / 2 : 0
 }

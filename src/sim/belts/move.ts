@@ -1,4 +1,4 @@
-import { Loc, toTicks, type World } from '../state.ts'
+import { Loc, record, toTicks, type World } from '../state.ts'
 import { DX, DY } from '../world/geometry.ts'
 import { LOCAL } from './cells.ts'
 
@@ -61,7 +61,10 @@ export function moveBelts(w: World): void {
       c.from[i] = c.dir[i]
     } else {
       c.item[src] = -1
-      if (c.slow[src]) b.screened[item] = 1
+      if (c.slow[src]) {
+        b.screened[item] = 1
+        record(w.objects.get(c.obj[src])!.log, w.tick)
+      }
       if (c.split[src] && b.last[item]) { c.group[src] = -1; c.out[src] = -1 }
       c.from[i] = direction(w, c.tile[src], c.tile[i])
     }

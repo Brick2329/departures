@@ -2,7 +2,7 @@ import type { Kind } from '../../data/objects.ts'
 import { extractBoxes, rebuildCells, rehomeStrays } from '../belts/cells.ts'
 import { releaseGate } from '../flights/flights.ts'
 import { detachAll, nudgePeople, releaseUnusable } from '../people/people.ts'
-import type { GameObject, World } from '../state.ts'
+import { MAX_BOXES, type GameObject, type World } from '../state.ts'
 import { footprint, side, step } from './geometry.ts'
 import { rebuildQueues } from './queues.ts'
 
@@ -11,8 +11,13 @@ export type Command =
   | { type: 'move'; id: number; x: number; y: number; rot?: number; flip?: boolean }
   | { type: 'rotate'; id: number }
   | { type: 'remove'; id: number }
+  /** Změna hodnoty za běhu. Rozměry mapy a objektů jdou měnit jen s novou hrou. */
+  | { type: 'tune'; kind: Kind; field: 'seconds' | 'slots' | 'queue'; value: number }
+  | { type: 'tune'; kind: null; field: GlobalField; value: number }
 
-export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound'
+export type GlobalField = 'beltSpeed' | 'walkSpeed' | 'arrivalWindow' | 'turnaround' | 'boxesMin' | 'boxesMax'
+
+export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound' | 'badValue'
 export type Result = { ok: true; id: number } | { ok: false; error: BuildError }
 
 const fail = (error: BuildError): Result => ({ ok: false, error })
@@ -86,6 +91,24 @@ function rebuild(w: World): void {
   nudgePeople(w)
 }
 
+function tune(w: World, c: Extract<Command, { type: 'tune' }>): Result {
+  const whole = c.field === 'slots' || c.field === 'queue' || c.field === 'boxesMin' || c.field === 'boxesMax'
+  if (!Number.isFinite(c.value) || c.value < 0 || (whole && !Number.isInteger(c.value))) return fail('badValue')
+  if (c.kind === null) {
+    const boxesMin = c.field === 'boxesMin' ? c.value : w.data.boxesMin
+    const boxesMax = c.field === 'boxesMax' ? c.value : w.data.boxesMax
+    if (boxesMin < 1 || boxesMax > MAX_BOXES || boxesMin > boxesMax) return fail('badValue')
+    if (c.field.endsWith('Speed') && c.value === 0) return fail('badValue')
+    w.data[c.field] = c.value
+  } else {
+    // Stanice bez míst obsluhy je nemá mít a ostatní je musí mít aspoň jedno.
+    if (c.field === 'slots' && (c.value > 0) !== (w.data.objects[c.kind].slots > 0)) return fail('badValue')
+    w.data.objects[c.kind][c.field] = c.value
+  }
+  rebuild(w)
+  return { ok: true, id: 0 }
+}
+
 export function execute(w: World, c: Command): Result {
   if (c.type === 'place') {
     const rot = c.rot ?? 0
@@ -95,7 +118,7 @@ export function execute(w: World, c: Command): Result {
       id: w.nextObjectId++, kind: c.kind, x: c.x, y: c.y, rot, flip: c.flip ?? false,
       tiles: [], spots: [], chain: [], exit: -1, usable: false, cell: -1,
       slots: new Array<number>(w.data.objects[c.kind].slots).fill(-1),
-      queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1,
+      queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1, log: [],
       field: null, fieldVersion: 0,
     }
     w.objects.set(o.id, o)
@@ -103,6 +126,8 @@ export function execute(w: World, c: Command): Result {
     rebuild(w)
     return { ok: true, id: o.id }
   }
+
+  if (c.type === 'tune') return tune(w, c)
 
   const o = w.objects.get(c.id)
   if (!o) return fail('notFound')

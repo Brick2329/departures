@@ -1,5 +1,5 @@
 import { advance, glide, leave } from '../people/people.ts'
-import { boxOf, Loc, Stage, State, type World } from '../state.ts'
+import { boxOf, Loc, record, Stage, State, type World } from '../state.ts'
 
 /** Posouvá fronty a posílá lidi z čela na volná místa obsluhy. */
 export function updateQueues(w: World): void {
@@ -32,6 +32,7 @@ export function updateQueues(w: World): void {
 export function finishService(w: World, i: number): void {
   const p = w.people.f
   const o = w.objects.get(p.station[i])!
+  record(o.log, w.tick)
   if (o.kind === 'counter') {
     advance(w, i, Stage.DEPOSIT)
   } else if (o.kind === 'deposit') {

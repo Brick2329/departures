@@ -1,0 +1,115 @@
+import '@fontsource-variable/space-grotesk'
+import '@fontsource-variable/inter'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import './ui/style.css'
+import { airlines } from './data/airlines.ts'
+import { firstContract, gameData, type GameData } from './data/game.ts'
+import { basicLine, branchedLine, stressLines } from './data/layouts.ts'
+import { View } from './render/view.ts'
+import { Builder } from './ui/build.ts'
+import { Debug } from './ui/debug.ts'
+import { byId } from './ui/dom.ts'
+import { errorText, Panels } from './ui/panels.ts'
+import type { Info, MapObject } from './worker/protocol.ts'
+import { connect } from './worker/client.ts'
+
+type Scene = 'empty' | 'line' | 'branched' | 'stress'
+
+const params = new URLSearchParams(location.search)
+const debugAllowed = import.meta.env.DEV || params.has('debug')
+
+let data: GameData = gameData
+let objects: MapObject[] = []
+let info: Info | null = null
+let speed = 1
+let resume = 1
+let refit = true
+let scene: Scene = 'empty'
+
+const view = new View()
+await Promise.all([
+  view.init(byId('stage'), airlines.vltavia.color),
+  document.fonts.load('600 36px "Inter Variable"', 'Přepážka'),
+])
+
+const send = connect({
+  map(m) {
+    data = m.data
+    objects = m.objects
+    view.setMap(data, objects)
+    if (refit) {
+      refit = false
+      view.fit({ left: 240, top: 60, right: 316, bottom: 76 })
+    }
+    builder.setMap(data, objects)
+    debug?.setData(data)
+    refresh()
+  },
+  frame(m) {
+    view.read(m.buffer)
+    // Snímek je zkopírovaný, buffer se vrací k dalšímu použití.
+    send({ type: 'buffer', buffer: m.buffer })
+  },
+  info(m) {
+    info = m.info
+    refresh()
+  },
+  rejected(m) {
+    panels.say(errorText(m.error))
+    debug?.setData(data)
+  },
+})
+
+const setSpeed = (v: number) => {
+  if (v > 0) resume = v
+  speed = v
+  send({ type: 'speed', value: v })
+  panels.showSpeed(v)
+}
+
+const builder = new Builder(view, {
+  send: (list) => send({ type: 'commands', list }),
+  select: (id) => send({ type: 'select', id }),
+  reject: (e) => panels.say(errorText(e)),
+  togglePause: () => setSpeed(speed === 0 ? resume : 0),
+})
+
+const debug = debugAllowed
+  ? new Debug({ tune: (c) => send({ type: 'commands', list: [c] }), restart: start })
+  : null
+
+const panels = new Panels({
+  setSpeed,
+  rotate: () => builder.rotate(),
+  move: () => builder.startMove(),
+  remove: () => builder.removeSelected(),
+}, debug && (() => { debug.toggle(); refresh() }))
+
+function refresh(): void {
+  if (!info) return
+  const o = builder.objects.get(builder.selected) ?? null
+  panels.update(info, o, o ? data.objects[o.kind].slots : 0, objects.filter((x) => x.kind === 'gate').map((x) => x.id))
+  panels.updateGuide(objects, scene === 'empty' ? info.departed : 1)
+  debug?.update(info, view.frameTimes, view.drawTimes)
+}
+
+function start(from: GameData, what: Scene): void {
+  scene = what
+  refit = true
+  info = null
+  const d = structuredClone(from)
+  let layout = what === 'line' ? basicLine : what === 'branched' ? branchedLine : []
+  let contracts = [firstContract]
+  if (what === 'stress') {
+    d.map = { width: 40, height: 32 * 14, wallX: 20 }
+    layout = stressLines(32)
+    contracts = [{ ...firstContract, passengers: 80 }]
+  } else if (layout.length > 0) d.map = { ...gameData.map }
+  view.reset()
+  send({ type: 'start', seed: 1, data: d, contracts, layout, warmup: what === 'stress' ? 6000 : 0 })
+}
+
+const wanted = debugAllowed ? params.get('scene') : null
+start(gameData, wanted === 'line' || wanted === 'branched' || wanted === 'stress' ? wanted : 'empty')
+setSpeed(1)

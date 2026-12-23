@@ -88,6 +88,8 @@ export interface GameObject {
   wantSlot: number
   timer: number
   flight: number
+  /** Tiky, kdy objekt někoho nebo něco odbavil, za poslední minutu. */
+  log: number[]
   field: Int32Array | null
   fieldVersion: number
 }
@@ -137,6 +139,8 @@ export class World {
   nextContract = 0
   nextEntrance = 0
   stats = { spawned: 0, boarded: 0, departed: 0 }
+  /** Tiky nástupů za poslední minutu. */
+  log: number[] = []
 
   constructor(data: GameData, contracts: Contract[], seed: number) {
     this.data = data
@@ -160,6 +164,19 @@ export class World {
 
 export function toTicks(seconds: number): number {
   return Math.max(1, Math.round(seconds * TICKS_PER_SECOND))
+}
+
+/** Zapíše odbavení a zahodí záznamy starší než minuta. */
+export function record(log: number[], tick: number): void {
+  log.push(tick)
+  while (log[0] <= tick - 60 * TICKS_PER_SECOND) log.shift()
+}
+
+/** Počet odbavení za poslední minutu simulace. */
+export function perMinute(log: number[], tick: number): number {
+  let n = 0
+  for (let i = log.length - 1; i >= 0 && log[i] > tick - 60 * TICKS_PER_SECOND; i--) n++
+  return n
 }
 
 /** Index n-tého boxu cestujícího. */

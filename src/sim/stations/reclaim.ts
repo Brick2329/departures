@@ -1,5 +1,5 @@
 import { advance, glide, zoneWithBox } from '../people/people.ts'
-import { boxOf, Loc, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
+import { boxOf, Loc, record, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
 
 function complete(w: World, i: number): boolean {
   for (let k = 0; k < w.people.f.boxes[i]; k++) if (w.boxes.f.loc[boxOf(w, i, k)] !== Loc.CARRIED) return false
@@ -85,6 +85,7 @@ export function finishPacking(w: World, i: number): void {
   const o = w.objects.get(p.station[i])!
   for (let k = 0; k < p.boxes[i]; k++) w.boxes.remove(boxOf(w, i, k))
   p.boxes[i] = 0
+  record(o.log, w.tick)
   o.slots[o.slots.indexOf(i)] = -1
   p.station[i] = -1
   advance(w, i, Stage.GATE)

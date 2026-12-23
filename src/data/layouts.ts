@@ -42,3 +42,18 @@ export const branchedLine: Placement[] = [
   ['frame', 10, 8, 0],
   ['gate', 15, 10, 0, true],
 ]
+
+/** Základní linky pod sebou, každá na 14 řádcích mapy široké 40 polí se stěnou ve sloupci 20. */
+export function stressLines(count: number): Placement[] {
+  const out: Placement[] = []
+  for (let k = 0; k < count; k++) {
+    const y = k * 14
+    out.push(
+      ['entrance', 0, y + 9], ['counter', 2, y + 12, 0, true], ['counter', 6, y + 12, 0, true],
+      ['deposit', 14, y + 4], ['belt', 16, y + 4], ['belt', 17, y + 4], ['belt', 18, y + 4],
+      ['xray', 19, y + 4], ['belt', 22, y + 4], ['reclaim', 23, y + 4],
+      ['frame', 20, y + 8], ['gate', 28, y + 10, 0, true],
+    )
+  }
+  return out
+}

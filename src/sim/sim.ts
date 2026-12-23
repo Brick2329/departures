@@ -16,6 +16,12 @@ export interface SimOptions {
   contracts?: Contract[]
 }
 
+export interface Blocker {
+  stage: number
+  problem: number
+  count: number
+}
+
 /** Jediný vstupní bod jádra. Stejný seed a stejné příkazy dají vždy stejný výsledek. */
 export class Sim {
   readonly world: World
@@ -65,6 +71,20 @@ export class Sim {
       noBelt: n[Problem.NO_BELT],
       strandedBoxes: strandedBoxes(this.world),
     }
+  }
+
+  /** Příčiny, proč lidé nemůžou dál, s počtem lidí. Seřazené podle cesty cestujícího. */
+  blockers(): Blocker[] {
+    const p = this.world.people.f
+    const found = new Map<number, Blocker>()
+    for (let i = 0; i < this.world.people.hi; i++) {
+      if (!p.alive[i] || p.problem[i] === Problem.NONE) continue
+      const key = p.stage[i] * 10 + p.problem[i]
+      const b = found.get(key)
+      if (b) b.count++
+      else found.set(key, { stage: p.stage[i], problem: p.problem[i], count: 1 })
+    }
+    return [...found.values()].sort((a, b) => a.stage - b.stage)
   }
 
   /** Otisk celého stavu pro kontrolu determinismu. */

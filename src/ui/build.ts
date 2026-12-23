@@ -1,0 +1,301 @@
+import type { Kind } from '../data/objects.ts'
+import type { Ghost, View } from '../render/view.ts'
+import { World } from '../sim/state.ts'
+import { checkPlacement, type BuildError, type Command } from '../sim/world/build.ts'
+import { accessTiles, footprint, side } from '../sim/world/geometry.ts'
+import type { GameData } from '../data/game.ts'
+import type { MapObject } from '../worker/protocol.ts'
+import { button, byId } from './dom.ts'
+import { NAMES } from './names.ts'
+
+type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kind } | { type: 'move'; id: number }
+
+const KINDS: [Kind, string][] = [
+  ['entrance', '1'], ['counter', '2'], ['deposit', '3'], ['belt', '4'], ['xray', '5'], ['frame', '6'],
+  ['reclaim', '7'], ['gate', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'],
+]
+
+interface Hooks {
+  send: (list: Command[]) => void
+  select: (id: number) => void
+  reject: (e: BuildError) => void
+  togglePause: () => void
+}
+
+/** Stavění myší a klávesami. Platnost ověřuje stejným pravidlem jako simulace. */
+export class Builder {
+  selected = 0
+  objects = new Map<number, MapObject>()
+  /** Kopie rozložení mapy, bez lidí a boxů. */
+  private mirror!: World
+  private tool: Tool = { type: 'select' }
+  private rot = 0
+  private flip = false
+  private hover = { x: -1, y: -1 }
+  /** Pole tažené trasy pásu. */
+  private path: { x: number; y: number }[] | null = null
+  private drag: { x: number; y: number; moved: boolean; button: number } | null = null
+  private readonly buttons = new Map<string, HTMLButtonElement>()
+  private readonly view: View
+  private readonly hooks: Hooks
+
+  constructor(view: View, hooks: Hooks) {
+    this.view = view
+    this.hooks = hooks
+    const add = (key: string, label: string, hint: string, tool: Tool) => {
+      const b = button(label, () => this.use(tool))
+      b.append(Object.assign(document.createElement('kbd'), { textContent: hint }))
+      this.buttons.set(key, b)
+      byId('tools').append(b)
+    }
+    add('select', 'Vybrat', 'Esc', { type: 'select' })
+    for (const [kind, key] of KINDS) add(kind, NAMES[kind], key, { type: 'build', kind })
+    add('remove', 'Bourat', 'X', { type: 'remove' })
+    this.listen()
+    this.use({ type: 'select' })
+  }
+
+  setMap(data: GameData, list: MapObject[]): void {
+    this.objects = new Map(list.map((o) => [o.id, o]))
+    this.mirror = new World(data, [], 0)
+    for (const o of list) for (const t of o.tiles) { this.mirror.objectAt[t] = o.id; this.mirror.walkable[t] = 0 }
+    if (!this.objects.has(this.selected)) this.pick(0)
+    if (this.tool.type === 'move' && !this.objects.has(this.tool.id)) this.use({ type: 'select' })
+    this.draw()
+  }
+
+  use(tool: Tool): void {
+    this.tool = tool
+    this.path = null
+    if (tool.type === 'build' || tool.type === 'remove') this.pick(0)
+    const active = tool.type === 'build' ? tool.kind : tool.type
+    for (const [key, b] of this.buttons) b.setAttribute('aria-pressed', String(key === active))
+    const wall = tool.type === 'build' && this.mirror?.data.objects[tool.kind].zone === 'wall'
+    byId('hint').textContent = tool.type === 'remove' ? 'Klikni nebo táhni přes objekty · Esc konec'
+      : tool.type === 'select' ? ''
+      : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy · R otočit jeden pás · Esc konec'
+      : wall ? 'Přilne ke stěně · Esc konec' : 'R otočit · F přístup z druhé strany · Esc konec'
+    byId('stage').dataset.tool = tool.type === 'move' ? 'build' : tool.type
+    this.draw()
+  }
+
+  pick(id: number): void {
+    if (this.selected === id) return
+    this.selected = id
+    this.hooks.select(id)
+    this.draw()
+  }
+
+  rotate(): void {
+    if (this.tool.type === 'select') {
+      if (this.selected) this.hooks.send([{ type: 'rotate', id: this.selected }])
+      return
+    }
+    this.rot = (this.rot + 1) % 4
+    this.draw()
+  }
+
+  startMove(): void {
+    const o = this.objects.get(this.selected)
+    if (!o) return
+    this.rot = o.rot
+    this.flip = o.flip
+    this.use({ type: 'move', id: o.id })
+  }
+
+  removeSelected(): void {
+    if (this.selected) this.hooks.send([{ type: 'remove', id: this.selected }])
+  }
+
+  private objectAt(x: number, y: number): MapObject | null {
+    const w = this.mirror
+    if (!w || x < 0 || y < 0 || x >= w.width || y >= w.height) return null
+    return this.objects.get(w.objectAt[y * w.width + x]) ?? null
+  }
+
+  /** Umístění pod kurzorem. Průchody přilnou ke stěně a nedají se otočit. */
+  private spot(kind: Kind): { x: number; y: number; rot: number } {
+    const def = this.mirror.data.objects[kind]
+    if (def.zone === 'wall') return { x: this.mirror.wallX - (def.length - 1) / 2, y: this.hover.y, rot: 0 }
+    const across = this.rot % 2 === 1
+    const w = across ? def.width : def.length
+    const h = across ? def.length : def.width
+    return { x: this.hover.x - Math.floor((w - 1) / 2), y: this.hover.y - Math.floor((h - 1) / 2), rot: this.rot }
+  }
+
+  private ghost(kind: Kind, x: number, y: number, rot: number, ignore = 0): Ghost | null {
+    const w = this.mirror
+    const fp = footprint(w, w.data.objects[kind], x, y, rot)
+    if (!fp) return null
+    const def = w.data.objects[kind]
+    const people = def.slots > 0 || kind === 'gate'
+    return {
+      tiles: fp.tiles, rot, ok: checkPlacement(w, kind, x, y, rot, ignore) === null,
+      access: people ? accessTiles(w, kind, fp.tiles, rot, this.flip).filter((t) => side(w, t) !== 0) : [],
+    }
+  }
+
+  /** Trasa pásu jako příkazy: nové pásy položí, stávající na trase jen otočí. */
+  private beltPlan(path: { x: number; y: number }[]): { command: Command; ghost: Ghost }[] {
+    const out: { command: Command; ghost: Ghost }[] = []
+    path.forEach((p, i) => {
+      const next = path[i + 1]
+      const prev = path[i - 1]
+      const from = next ? p : prev
+      const to = next ?? p
+      const rot = from ? (to.x > from.x ? 0 : to.x < from.x ? 2 : to.y > from.y ? 1 : 3) : this.rot
+      const here = this.objectAt(p.x, p.y)
+      // Tah smí začít i skončit na stanici, její pole se jen přeskočí.
+      if (here && here.kind !== 'belt') return
+      if (here && (here.rot === rot || (!next && path.length > 1))) return
+      const ghost = this.ghost('belt', p.x, p.y, rot, here?.id)
+      if (!ghost) return
+      out.push({
+        ghost,
+        command: here ? { type: 'move', id: here.id, x: p.x, y: p.y, rot } : { type: 'place', kind: 'belt', x: p.x, y: p.y, rot },
+      })
+    })
+    return out
+  }
+
+  draw(): void {
+    if (!this.mirror) return
+    const ghosts: Ghost[] = []
+    let marked = this.objects.get(this.selected) ?? null
+    const t = this.tool
+    if (t.type === 'build' && t.kind === 'belt') {
+      for (const p of this.beltPlan(this.path ?? [this.hover])) ghosts.push(p.ghost)
+    } else if (t.type === 'build' || t.type === 'move') {
+      const kind = t.type === 'build' ? t.kind : this.objects.get(t.id)!.kind
+      const s = this.spot(kind)
+      const g = this.ghost(kind, s.x, s.y, s.rot, t.type === 'move' ? t.id : 0)
+      if (g) ghosts.push(g)
+    } else if (t.type === 'remove') marked = this.objectAt(this.hover.x, this.hover.y)
+    this.view.mark(ghosts, marked, t.type === 'remove')
+  }
+
+  private press(): void {
+    const t = this.tool
+    const { x, y } = this.hover
+    if (t.type === 'remove') return this.removeHere()
+    if (t.type === 'build' && t.kind === 'belt') { this.path = [{ x, y }]; return }
+    if (t.type !== 'build' && t.type !== 'move') return
+    const kind = t.type === 'build' ? t.kind : this.objects.get(t.id)!.kind
+    const s = this.spot(kind)
+    const error = checkPlacement(this.mirror, kind, s.x, s.y, s.rot, t.type === 'move' ? t.id : 0)
+    if (error) return this.hooks.reject(error)
+    if (t.type === 'build') this.hooks.send([{ type: 'place', kind, ...s, flip: this.flip }])
+    else {
+      this.hooks.send([{ type: 'move', id: t.id, ...s, flip: this.flip }])
+      this.use({ type: 'select' })
+    }
+  }
+
+  private removeHere(): void {
+    const o = this.objectAt(this.hover.x, this.hover.y)
+    if (!o) return
+    // Odebrat hned i z kopie, aby tažení neposlalo stejný objekt dvakrát.
+    for (const t of o.tiles) this.mirror.objectAt[t] = 0
+    this.hooks.send([{ type: 'remove', id: o.id }])
+  }
+
+  /** Prodlouží trasu do nového pole. Návrat o krok zpět ji zkrátí. */
+  private extend(): void {
+    const path = this.path!
+    for (;;) {
+      const last = path[path.length - 1]
+      const dx = this.hover.x - last.x
+      const dy = this.hover.y - last.y
+      if (dx === 0 && dy === 0) return
+      const next = Math.abs(dx) >= Math.abs(dy) ? { x: last.x + Math.sign(dx), y: last.y } : { x: last.x, y: last.y + Math.sign(dy) }
+      const known = path.findIndex((p) => p.x === next.x && p.y === next.y)
+      if (known >= 0) path.length = known + 1
+      else path.push(next)
+    }
+  }
+
+  private finishPath(): void {
+    const plan = this.beltPlan(this.path!)
+    this.path = null
+    const good = plan.filter((p) => p.ghost.ok)
+    if (good.length > 0) this.hooks.send(good.map((p) => p.command))
+    if (good.length < plan.length) this.hooks.reject('wrongZone')
+  }
+
+  private listen(): void {
+    const stage = byId('stage')
+    stage.addEventListener('contextmenu', (e) => e.preventDefault())
+    stage.addEventListener('pointerdown', (e) => {
+      if (!this.mirror) return
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      stage.setPointerCapture(e.pointerId)
+      this.hover = this.view.tileAt(e.clientX, e.clientY)
+      this.drag = { x: e.clientX, y: e.clientY, moved: false, button: e.button }
+      if (e.button === 0) this.press()
+      this.draw()
+    })
+    stage.addEventListener('pointermove', (e) => {
+      if (!this.mirror) return
+      const d = this.drag
+      if (d && (d.button !== 0 || this.tool.type === 'select')) {
+        if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return
+        d.moved = true
+        stage.dataset.pan = ''
+        this.view.pan(e.clientX - d.x, e.clientY - d.y)
+        d.x = e.clientX
+        d.y = e.clientY
+        return
+      }
+      const at = this.view.tileAt(e.clientX, e.clientY)
+      if (at.x === this.hover.x && at.y === this.hover.y) return
+      this.hover = at
+      if (this.path) this.extend()
+      else if (d && this.tool.type === 'remove') this.removeHere()
+      this.draw()
+    })
+    const release = (e: PointerEvent) => {
+      const d = this.drag
+      this.drag = null
+      delete stage.dataset.pan
+      if (!d) return
+      if (this.path) this.finishPath()
+      else if (!d.moved && d.button === 0 && this.tool.type === 'select') {
+        this.pick(this.objectAt(this.hover.x, this.hover.y)?.id ?? 0)
+      } else if (!d.moved && d.button === 2) this.use({ type: 'select' })
+      this.hover = this.view.tileAt(e.clientX, e.clientY)
+      this.draw()
+    }
+    stage.addEventListener('pointerup', release)
+    stage.addEventListener('pointercancel', () => { this.drag = null; this.path = null; delete stage.dataset.pan; this.draw() })
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault()
+      const unit = e.deltaMode === 1 ? 16 : 1
+      this.view.zoom(Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY)
+    }, { passive: false })
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || !this.mirror) return
+      const pan: Record<string, [number, number]> = {
+        ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60],
+      }
+      const kind = KINDS.find(([, key]) => key === digit(e))?.[0]
+      if (kind) this.use({ type: 'build', kind })
+      else if (e.code === 'Space') { if (!e.repeat) this.hooks.togglePause() }
+      else if (e.key === 'Escape') { this.use({ type: 'select' }); this.pick(0) }
+      else if (e.code === 'KeyR') this.rotate()
+      else if (e.code === 'KeyF') { this.flip = !this.flip; this.draw() }
+      else if (e.code === 'KeyM') this.startMove()
+      else if (e.code === 'KeyX') this.use({ type: 'remove' })
+      else if (e.key === 'Delete' || e.key === 'Backspace') this.removeSelected()
+      else if (pan[e.key]) this.view.pan(...pan[e.key])
+      else return
+      e.preventDefault()
+    })
+  }
+}
+
+/** Číslice podle polohy klávesy, na české klávesnici jsou bez Shiftu písmena. */
+function digit(e: KeyboardEvent): string {
+  if (/^(Digit|Numpad)\d$/.test(e.code)) return e.code.slice(-1)
+  return e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : ''
+}

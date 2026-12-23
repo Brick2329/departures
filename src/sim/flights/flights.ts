@@ -1,4 +1,4 @@
-import { Loc, Stage, State, toTicks, type Flight, type GameObject, type World } from '../state.ts'
+import { Loc, record, Stage, State, toTicks, type Flight, type GameObject, type World } from '../state.ts'
 
 /** Ohlašuje lety, pouští cestující dovnitř, řídí nástup a odlety. */
 export function updateFlights(w: World): void {
@@ -72,6 +72,8 @@ function board(w: World, g: GameObject): void {
     w.people.remove(g.queue.shift()!)
     f.boarded++
     w.stats.boarded++
+    record(g.log, w.tick)
+    record(w.log, w.tick)
     g.timer = toTicks(w.data.objects.gate.seconds)
   }
   if (f.boarded === f.total) {
