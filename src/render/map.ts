@@ -3,7 +3,8 @@ import type { GameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
 import { DX, DY } from '../sim/world/geometry.ts'
 import { NAMES } from '../ui/names.ts'
-import type { MapObject } from '../worker/protocol.ts'
+import { loadColor } from '../ui/load.ts'
+import type { MapObject, ObjectStatus } from '../worker/protocol.ts'
 import { labelTexture } from './atlas.ts'
 import { COLORS, TILE } from './theme.ts'
 
@@ -15,15 +16,23 @@ export class MapLayer {
   private readonly floor = new Graphics()
   private readonly objects = new Graphics()
   private readonly labels = new Container()
+  private readonly boxes = new Map<number, { o: MapObject; b: Box }>()
+  /** Zásoby boxů a vytížení, obnovuje se několikrát za sekundu. */
+  readonly live = new Container()
+  private readonly shapes = new Graphics()
+  private readonly texts: Sprite[] = []
 
   constructor() {
     this.layer.addChild(this.floor, this.objects, this.labels)
+    this.live.addChild(this.shapes)
+    this.live.eventMode = 'none'
     this.layer.eventMode = 'none'
   }
 
   draw(data: GameData, objects: MapObject[]): void {
     this.drawFloor(data, objects)
     const g = this.objects.clear()
+    this.boxes.clear()
     for (const old of this.labels.removeChildren()) old.destroy()
 
     for (const o of objects) {
@@ -39,11 +48,61 @@ export class MapLayer {
     let gates = 0
     for (const o of objects) {
       const b = bounds(o, data.map.width)
+      this.boxes.set(o.id, { o, b })
       drawObject(g, o.kind, o.rot, b)
       if (!o.usable) g.rect(b.x + 3, b.y + 3, b.w - 6, b.h - 6).stroke({ color: COLORS.jam, width: 4 })
       // Pásové díly poznáš podle šipek, popisek by je zakryl.
       if (!BELT_PARTS.includes(o.kind)) this.label(o.kind === 'gate' ? `Gate ${++gates}` : NAMES[o.kind], o.kind, b)
     }
+  }
+
+  /** Nakreslí hromádky boxů a při zapnutém přehledu i barvu a vytížení objektů. */
+  drawLive(status: ObjectStatus[], overlay: boolean, reclaimLimit: number): void {
+    const g = this.shapes.clear()
+    let used = 0
+    const text = (value: string, x: number, y: number, size: number) => {
+      let s = this.texts[used]
+      if (!s) {
+        s = new Sprite()
+        s.anchor.set(0.5)
+        this.texts.push(s)
+        this.live.addChild(s)
+      }
+      used++
+      s.visible = true
+      s.texture = labelTexture(value)
+      s.scale.set(size)
+      s.position.set(x, y)
+    }
+    for (const st of status) {
+      const known = this.boxes.get(st.id)
+      if (!known) continue
+      const { o, b } = known
+      const belt = BELT_PARTS.includes(o.kind)
+      if (overlay && o.kind !== 'entrance') {
+        const color = loadColor(st)
+        if (color !== null) g.rect(b.x + 2, b.y + 2, b.w - 4, b.h - 4).fill({ color, alpha: belt ? 0.45 : 0.6 })
+      }
+      if (o.kind === 'returns') {
+        // Barva varuje, když zásoba dochází.
+        const low = st.trays < 3
+        g.roundRect(b.x + 13, b.y + 30, 38, 24, 4).fill(low ? COLORS.queue : 0xf3f5f1).stroke({ color: COLORS.text, width: 2 })
+        text(String(st.trays), b.x + 32, b.y + 42, 0.5)
+      } else if (o.kind === 'reclaim' && st.trays > 0) {
+        const x = b.x + b.w - 40
+        const y = b.y + b.h - 22
+        g.roundRect(x, y, 36, 19, 4).fill(st.trays >= reclaimLimit ? COLORS.queue : 0xf3f5f1).stroke({ color: COLORS.text, width: 2 })
+        text(String(st.trays), x + 18, y + 10, 0.42)
+      }
+      if (overlay && !belt && o.kind !== 'entrance' && o.kind !== 'returns') {
+        // Pod okrajem objektu, aby číslo nezakryly boxy na pásu.
+        const x = o.kind === 'gate' || o.kind === 'frame' ? b.x + b.w / 2 : b.x + 32
+        const y = o.kind === 'gate' ? b.y + b.h / 2 + 28 : b.y + b.h - 4
+        g.roundRect(x - 27, y - 10, 54, 20, 4).fill(0xf3f5f1)
+        text(`${Math.round(Math.max(st.working, 0) * 100)} %`, x, y, 0.42)
+      }
+    }
+    for (let k = used; k < this.texts.length; k++) this.texts[k].visible = false
   }
 
   private drawFloor(data: GameData, objects: MapObject[]): void {
@@ -67,8 +126,8 @@ export class MapLayer {
     s.anchor.set(0.5)
     const room = (upright ? b.h : b.w) - 8
     s.scale.set(Math.min(kind === 'gate' ? 0.7 : kind === 'counter' ? 0.55 : 0.42, room / s.texture.width))
-    if (kind === 'gate' || kind === 'frame' || kind === 'entrance' || kind === 'counter') {
-      s.position.set(b.x + b.w / 2, b.y + b.h / 2 - (kind === 'frame' || kind === 'entrance' ? 14 : 0))
+    if (kind === 'gate' || kind === 'frame' || kind === 'entrance' || kind === 'counter' || kind === 'returns') {
+      s.position.set(b.x + b.w / 2, b.y + b.h / 2 - (kind === 'frame' || kind === 'entrance' || kind === 'returns' ? 16 : 0))
     } else if (upright) s.position.set(b.x + 9, b.y + b.h / 2)
     else s.position.set(b.x + b.w / 2, b.y + 9)
     if (upright) s.rotation = -Math.PI / 2

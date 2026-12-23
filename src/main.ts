@@ -68,10 +68,18 @@ const setSpeed = (v: number) => {
   panels.showSpeed(v)
 }
 
+let overlay = false
+function toggleOverlay(): void {
+  overlay = !overlay
+  panels.showOverlay(overlay)
+  refresh()
+}
+
 const builder = new Builder(view, {
   send: (list) => send({ type: 'commands', list }),
   select: (id) => send({ type: 'select', id }),
   reject: (e) => panels.say(errorText(e)),
+  toggleOverlay,
   togglePause: () => setSpeed(speed === 0 ? resume : 0),
 })
 
@@ -84,6 +92,8 @@ const panels = new Panels({
   rotate: () => builder.rotate(),
   move: () => builder.startMove(),
   remove: () => builder.removeSelected(),
+  toggleOverlay,
+  addTrays: (count) => send({ type: 'commands', list: [{ type: 'trays', count }] }),
 }, debug && (() => { debug.toggle(); refresh() }))
 
 function refresh(): void {
@@ -91,6 +101,8 @@ function refresh(): void {
   const o = builder.objects.get(builder.selected) ?? null
   panels.update(info, o, o ? data.objects[o.kind].slots : 0, objects.filter((x) => x.kind === 'gate').map((x) => x.id))
   panels.updateGuide(objects, scene === 'empty' ? info.departed : 1)
+  panels.updateLoad(info, objects, data)
+  view.setStatus(info.status, overlay)
   debug?.update(info, view.frameTimes, view.drawTimes)
 }
 
@@ -104,6 +116,7 @@ function start(from: GameData, what: Scene): void {
   if (what === 'stress') {
     d.map = { width: 40, height: 32 * 14, wallX: 20 }
     layout = stressLines(32)
+    d.traysStart = 32 * 25
     contracts = [{ ...firstContract, passengers: 80 }]
   } else if (layout.length > 0) d.map = { ...gameData.map }
   view.reset()

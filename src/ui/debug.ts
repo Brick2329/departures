@@ -7,7 +7,9 @@ import { NAMES } from './names.ts'
 
 const GLOBALS: [GlobalField, string][] = [
   ['beltSpeed', 'Pás (pole/s)'], ['walkSpeed', 'Chůze (pole/s)'], ['arrivalWindow', 'Příchody letu (s)'],
-  ['turnaround', 'Pauza mezi lety (s)'], ['boxesMin', 'Boxů nejméně'], ['boxesMax', 'Boxů nejvíc'],
+  ['turnaround', 'Pauza mezi lety (s)'], ['returnCapacity', 'Boxů u vratného bodu'],
+  ['returnRange', 'Dosah vratného bodu'], ['reclaimLimit', 'Prázdných boxů u výstupu'], ['porterCarry', 'Nosič uveze'],
+  ['porterSeconds', 'Nakládání nosiče (s)'], ['dayLength', 'Herní den (s)'], ['boxesMin', 'Boxů nejméně'], ['boxesMax', 'Boxů nejvíc'],
 ]
 
 export interface DebugActions {
@@ -62,12 +64,13 @@ export class Debug {
       el('h3', {}, 'Platí hned'),
       el('table', {}, ...GLOBALS.map(([f, name]) => el('tr', {}, el('td', {}, name), el('td', {}, live(null, f, data[f]))))),
       el('table', {},
-        el('tr', {}, ...['', 'Čas (s)', 'Míst', 'Fronta'].map((t) => el('th', {}, t))),
-        ...kinds.filter(([, d]) => d.seconds > 0 || d.slots > 0 || d.queue > 0).map(([k, d]) => el('tr', {},
+        el('tr', {}, ...['', 'Čas (s)', 'Míst', 'Fronta', 'Mzda'].map((t) => el('th', {}, t))),
+        ...kinds.filter(([, d]) => d.seconds > 0 || d.slots > 0 || d.queue > 0 || d.wage > 0).map(([k, d]) => el('tr', {},
           el('td', {}, NAMES[k as Kind]),
-          ...(['seconds', 'slots', 'queue'] as const).map((f) => el('td', {}, d[f] > 0 ? live(k as Kind, f, d[f]) : ''))))),
+          ...(['seconds', 'slots', 'queue', 'wage'] as const).map((f) => el('td', {}, d[f] > 0 ? live(k as Kind, f, d[f]) : ''))))),
       el('h3', {}, 'Rozměry, platí po spuštění scény'),
       el('table', {},
+        el('tr', {}, el('td', {}, 'Boxů na začátku'), el('td', {}, size(next.traysStart, (v) => { next.traysStart = v }))),
         el('tr', {}, el('td', {}, 'Mapa: šířka'), el('td', {}, size(next.map.width, (v) => { next.map.width = v }))),
         el('tr', {}, el('td', {}, 'Mapa: výška'), el('td', {}, size(next.map.height, (v) => { next.map.height = v }))),
         el('tr', {}, el('td', {}, 'Sloupec stěny'), el('td', {}, size(next.map.wallX, (v) => { next.map.wallX = v })))),

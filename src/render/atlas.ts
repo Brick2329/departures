@@ -12,12 +12,15 @@ export interface Atlas {
   stuck: Texture
   stuckWithBag: Texture
   box: Texture
+  needsTrays: Texture
+  porter: Texture
+  porterLoaded: Texture
 }
 
 /** Nakreslí všechny pohyblivé obrázky do jedné textury, aby se kreslily jedním voláním. */
 export function makeAtlas(company: string): Atlas {
   const canvas = document.createElement('canvas')
-  canvas.width = SIZE * 5
+  canvas.width = SIZE * 8
   canvas.height = SIZE
   const g = canvas.getContext('2d')!
   g.scale(SIZE / UNIT, SIZE / UNIT)
@@ -48,11 +51,23 @@ export function makeAtlas(company: string): Atlas {
   person(UNIT * 3, true, true)
   square(UNIT * 4 + 8, 12, 48, 40, 5, '#DDE1E4', '#1C2430')
   square(UNIT * 4 + 18, 20, 28, 24, 4, company)
+  // Čeká na boxy: žlutý odznak s prázdným boxem.
+  person(UNIT * 5, true, false)
+  square(UNIT * 5 + 1, 1, 26, 22, 5, '#F2B705', '#1C2430')
+  square(UNIT * 5 + 7, 8, 14, 8, 2, '#F3F5F1')
+  // Nosič v bílé uniformě, s nákladem a bez něj.
+  for (const at of [UNIT * 6, UNIT * 7]) {
+    square(at + 14, 10, 32, 44, 8, '#F3F5F1', '#1C2430')
+    square(at + 22, 16, 16, 14, 7, '#F2E3D3')
+    square(at + 17, 38, 26, 6, 1, '#4C5666')
+  }
+  for (let k = 0; k < 3; k++) square(UNIT * 7 + 30, 44 - k * 9, 30, 8, 2, '#DDE1E4', '#1C2430')
 
   const { source } = Texture.from(canvas)
   source.autoGenerateMipmaps = true
   const cut = (i: number) => new Texture({ source, frame: new Rectangle(i * SIZE, 0, SIZE, SIZE) })
-  return { person: cut(0), personWithBag: cut(1), stuck: cut(2), stuckWithBag: cut(3), box: cut(4) }
+  return { person: cut(0), personWithBag: cut(1), stuck: cut(2), stuckWithBag: cut(3), box: cut(4),
+    needsTrays: cut(5), porter: cut(6), porterLoaded: cut(7) }
 }
 
 const labels = new Map<string, Texture>()

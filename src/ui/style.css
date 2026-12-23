@@ -31,7 +31,7 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #top .speeds { display: flex; gap: 4px; }
 #top .stat { color: var(--muted); }
 #top .stat b { font: 600 16px/1 var(--head); font-variant-numeric: tabular-nums; color: var(--text); margin-left: 4px; }
-#top .right { margin-left: auto; }
+#top .right { margin-left: auto; flex-wrap: nowrap; }
 
 #guide { position: fixed; left: 12px; top: 60px; width: 214px; }
 #guide ol { margin: 0; padding: 0; list-style: none; }
@@ -53,6 +53,13 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #board .code { border-left: 4px solid; padding-left: 6px; }
 #board .note { margin: 6px 0 0; color: #c6ced8; }
 
+#load table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#load th { text-align: right; font-weight: 400; color: var(--muted); font-size: 12px; }
+#load td { padding: 2px 0 2px 6px; text-align: right; white-space: nowrap; }
+#load td:first-child { text-align: left; padding-left: 0; }
+#load i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--object); }
+#load i.good { background: var(--good); } #load i.busy { background: var(--queue); } #load i.jam { background: #d13b2e; }
+#load p { margin: 0; } #load .legend { margin-top: 6px; color: var(--muted); font-size: 12px; } #load .legend i:not(:first-child) { margin-left: 8px; }
 #inspector dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0 0 10px; }
 #inspector dt { color: var(--muted); }
 #inspector dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -73,6 +80,7 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
   display: grid; gap: 4px; justify-items: center; pointer-events: none;
 }
 #notice div { background: var(--text); color: #fff; border-radius: 6px; padding: 6px 12px; }
+#notice .warning { background: var(--queue); color: var(--text); font-weight: 600; }
 #notice .problem { background: var(--jam); }
 
 #debug { position: fixed; left: 12px; bottom: 68px; top: 60px; width: 330px; overflow: auto; z-index: 2; user-select: text; }
@@ -84,4 +92,4 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #debug h3 { font: 600 13px var(--head); margin: 12px 0 4px; }
 #debug pre { font: 12px/1.5 'IBM Plex Mono', monospace; margin: 0; }
 
-@media (max-width: 1240px) { #guide { width: 180px; } #side { width: 250px; } #top { gap: 12px; } #tools kbd { display: none; } #tools button { padding: 6px 7px; } }
+@media (max-width: 1240px) { #guide { width: 180px; } #side { width: 276px; } #top { gap: 10px; font-size: 13px; padding: 0 10px; } #top button { padding: 4px 7px; } #top .stat b { font-size: 14px; } #load { font-size: 13px; } #tools kbd { display: none; } #tools button { padding: 6px 7px; } }

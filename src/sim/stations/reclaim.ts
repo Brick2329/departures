@@ -30,6 +30,8 @@ export function updateReclaims(w: World): void {
     const reserved = o.wantSlot
     o.wantSlot = 0
     if (!o.usable || item < 0 || c.prog[cell] < beltTicks) continue
+    // Neodvezené prázdné boxy zabírají místo a zastaví pás.
+    if (o.trays >= w.data.reclaimLimit) continue
     const owner = b.owner[item]
     if (!o.slots.includes(owner)) {
       const slots = Math.min(w.data.objects.reclaim.slots, o.slots.length)
@@ -85,6 +87,8 @@ export function finishPacking(w: World, i: number): void {
   const o = w.objects.get(p.station[i])!
   for (let k = 0; k < p.boxes[i]; k++) w.boxes.remove(boxOf(w, i, k))
   p.boxes[i] = 0
+  o.trays += p.trays[i]
+  p.trays[i] = 0
   record(o.log, w.tick)
   o.slots[o.slots.indexOf(i)] = -1
   p.station[i] = -1

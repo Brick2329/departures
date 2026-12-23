@@ -28,9 +28,13 @@ export function audit(sim: Sim): string[] {
   check(w.stats.spawned === w.stats.boarded + w.people.count, 'nesedí počet lidí')
   const inbound = new Map<number, number>()
   let boxes = 0
+  let trays = w.traysLoose
+  for (const o of w.objects.values()) trays += o.trays + (o.porter?.load ?? 0)
   for (let i = 0; i < w.people.hi; i++) {
     if (!p.alive[i]) continue
     const s = p.state[i]
+    trays += p.trays[i]
+    check(p.trays[i] === 0 || p.trays[i] === p.boxes[i], `člověk ${i} má ${p.trays[i]} boxů místo ${p.boxes[i]}`)
     const o = w.objects.get(p.station[i])
     if (o && (s === State.WALK || o.kind === 'entrance')) inbound.set(o.id, (inbound.get(o.id) ?? 0) + 1)
     if (s === State.QUEUE || s === State.GATE_WAIT) check(o?.queue.filter((q) => q === i).length === 1, `člověk ${i} není ve frontě`)
@@ -47,6 +51,7 @@ export function audit(sim: Sim): string[] {
     }
   }
   check(boxes === w.boxes.count, 'nesedí počet boxů')
+  check(trays === w.traysTotal, `nesedí zásoba boxů: ${trays} z ${w.traysTotal}`)
   let onBelts = 0
   for (let i = 0; i < w.boxes.hi; i++) if (b.alive[i] && b.loc[i] === Loc.BELT) onBelts++
   let items = 0

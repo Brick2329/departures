@@ -25,7 +25,7 @@ const w = sim.world
 
 const LETTER: Record<string, string> = {
   entrance: 'V', counter: 'C', deposit: 'O', xray: 'X', frame: 'R', reclaim: 'Z',
-  gate: 'G', merger: 'S', splitter: 'D', crossing: '+',
+  gate: 'G', merger: 'S', splitter: 'D', crossing: '+', returns: 'B',
 }
 const color = (code: string, s: string) => `\x1b[${code}m${s}\x1b[0m`
 let buffer: ArrayBuffer | null = null
@@ -44,6 +44,7 @@ function draw(): string {
   let o = HEADER
   for (let i = 0; i < s[1]; i++, o += STRIDE) people.set(at(o), (people.get(at(o)) ?? 0) + 1)
   for (let i = 0; i < s[2]; i++, o += STRIDE) cells[at(o)] = color(s[o + 3] ? '32' : '33', '■ ')
+  for (let i = 0; i < s[3]; i++, o += STRIDE) cells[at(o)] = color('35', `${s[o + 3] || 'n'} `)
   for (const [t, n] of people) cells[t] = color('1;36', String(n).padEnd(2))
 
   const lines: string[] = []
@@ -53,14 +54,15 @@ function draw(): string {
   for (const f of w.flights.values()) {
     lines.push(`Let ${f.id}: na palubě ${f.boarded}/${f.total}, čeká venku ${due(w, f) - f.spawned}   `)
   }
-  lines.push('V vstup  C přepážka  O odkládání  X rentgen  R rám  Z vyzvednutí  G gate  S spojka  D rozdělovač')
-  lines.push(`${color('1;36', '1')} počet lidí   ${color('33', '■')} box před kontrolou   ${color('32', '■')} box po kontrole   Ctrl+C konec`)
+  lines.push('V vstup  C přepážka  O odkládání  X rentgen  R rám  Z vyzvednutí  G gate  S spojka  D rozdělovač  B vratný bod')
+  lines.push(`${color('1;36', '1')} počet lidí   ${color('33', '■')} box před kontrolou   ${color('32', '■')} box po kontrole   ${color('35', 'n')} nosič   Ctrl+C konec`)
   return lines.map((l) => l + '\x1b[K').join('\n') + '\x1b[J'
 }
 
 function summary(): void {
   const s = w.tick / TICKS_PER_SECOND
   console.log(`\nOdletělo ${w.stats.departed} letů a ${w.stats.boarded} cestujících za ${s.toFixed(0)} s simulace.`)
+  console.log(`Zaplacené mzdy ${w.wagesPaid} Kč, ${w.wagesPerDay} Kč za den.`)
   console.log(`Průtok ${((w.stats.boarded / s) * 60).toFixed(1)} cestujících za minutu.`)
 }
 

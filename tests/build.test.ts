@@ -126,6 +126,7 @@ describe('bourání za provozu', () => {
     // Po zbourání všeho musí nová linka dostat na palubu každého, kdo na letišti zůstal.
     for (const id of [...w.objects.keys()]) sim.execute({ type: 'remove', id })
     expect(audit(sim)).toEqual([])
+    expect(w.traysLoose + [...Array(w.people.hi).keys()].reduce((n, i) => n + (w.people.f.alive[i] ? w.people.f.trays[i] : 0), 0)).toBe(w.traysTotal)
     const people = w.stats.spawned
     const flights = w.flights.size
     const done = w.stats.departed

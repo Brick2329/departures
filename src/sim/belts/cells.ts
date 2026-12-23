@@ -172,7 +172,7 @@ function order(w: World): void {
   w.cellOrder = out
 
   for (const o of w.ofKind('deposit')) {
-    o.usable = o.spots.length > 0 && c.reach[o.cell + cellsOf(o) - 1] === 1
+    if (o.usable && !c.reach[o.cell + cellsOf(o) - 1]) { o.usable = false; o.issue = 'belt' }
   }
 }
 

@@ -5,17 +5,22 @@ import { detachAll, nudgePeople, releaseUnusable } from '../people/people.ts'
 import { MAX_BOXES, type GameObject, type World } from '../state.ts'
 import { footprint, side, step } from './geometry.ts'
 import { rebuildQueues } from './queues.ts'
+import { emptyTrays, rebuildTrays } from '../trays/trays.ts'
+import { rebuildWages } from '../stats.ts'
 
 export type Command =
   | { type: 'place'; kind: Kind; x: number; y: number; rot?: number; flip?: boolean }
   | { type: 'move'; id: number; x: number; y: number; rot?: number; flip?: boolean }
   | { type: 'rotate'; id: number }
   | { type: 'remove'; id: number }
+  /** Nové boxy. Cenu dostanou ve fázi 4. */
+  | { type: 'trays'; count: number }
   /** Změna hodnoty za běhu. Rozměry mapy a objektů jdou měnit jen s novou hrou. */
-  | { type: 'tune'; kind: Kind; field: 'seconds' | 'slots' | 'queue'; value: number }
+  | { type: 'tune'; kind: Kind; field: 'seconds' | 'slots' | 'queue' | 'wage'; value: number }
   | { type: 'tune'; kind: null; field: GlobalField; value: number }
 
 export type GlobalField = 'beltSpeed' | 'walkSpeed' | 'arrivalWindow' | 'turnaround' | 'boxesMin' | 'boxesMax'
+  | 'returnCapacity' | 'returnRange' | 'reclaimLimit' | 'porterCarry' | 'porterSeconds' | 'dayLength'
 
 export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound' | 'badValue'
 export type Result = { ok: true; id: number } | { ok: false; error: BuildError }
@@ -68,6 +73,7 @@ function occupy(w: World, o: GameObject): void {
 function empty(w: World, o: GameObject): void {
   detachAll(w, o)
   extractBoxes(w, o)
+  emptyTrays(w, o)
   for (const t of o.tiles) w.objectAt[t] = 0
   o.cell = -1
 }
@@ -84,21 +90,28 @@ function rebuild(w: World): void {
   for (let t = 0; t < w.walkable.length; t++) {
     w.walkable[t] = w.objectAt[t] === 0 && side(w, t) !== 0 ? 1 : 0
   }
+  w.staffWalkable.set(w.walkable)
+  for (const o of w.ofKind('frame')) w.staffWalkable[o.tiles[0]] = 1
   rebuildQueues(w)
   rebuildCells(w)
+  rebuildTrays(w)
+  rebuildWages(w)
   releaseUnusable(w)
   rehomeStrays(w)
   nudgePeople(w)
 }
 
+const WHOLE = new Set<string>(['slots', 'queue', 'boxesMin', 'boxesMax', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry'])
+const POSITIVE = new Set<string>(['beltSpeed', 'walkSpeed', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'dayLength'])
+
 function tune(w: World, c: Extract<Command, { type: 'tune' }>): Result {
-  const whole = c.field === 'slots' || c.field === 'queue' || c.field === 'boxesMin' || c.field === 'boxesMax'
+  const whole = WHOLE.has(c.field)
   if (!Number.isFinite(c.value) || c.value < 0 || (whole && !Number.isInteger(c.value))) return fail('badValue')
   if (c.kind === null) {
     const boxesMin = c.field === 'boxesMin' ? c.value : w.data.boxesMin
     const boxesMax = c.field === 'boxesMax' ? c.value : w.data.boxesMax
     if (boxesMin < 1 || boxesMax > MAX_BOXES || boxesMin > boxesMax) return fail('badValue')
-    if (c.field.endsWith('Speed') && c.value === 0) return fail('badValue')
+    if (POSITIVE.has(c.field) && c.value === 0) return fail('badValue')
     w.data[c.field] = c.value
   } else {
     // Stanice bez míst obsluhy je nemá mít a ostatní je musí mít aspoň jedno.
@@ -118,8 +131,9 @@ export function execute(w: World, c: Command): Result {
       id: w.nextObjectId++, kind: c.kind, x: c.x, y: c.y, rot, flip: c.flip ?? false,
       tiles: [], spots: [], chain: [], exit: -1, usable: false, cell: -1,
       slots: new Array<number>(w.data.objects[c.kind].slots).fill(-1),
-      queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1, log: [],
-      field: null, fieldVersion: 0,
+      queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1, log: [], issue: null,
+      trays: 0, porter: null, working: 0, blocked: 0,
+      field: null, fieldVersion: 0, staffField: null, staffFieldVersion: 0,
     }
     w.objects.set(o.id, o)
     occupy(w, o)
@@ -128,6 +142,12 @@ export function execute(w: World, c: Command): Result {
   }
 
   if (c.type === 'tune') return tune(w, c)
+  if (c.type === 'trays') {
+    if (!Number.isInteger(c.count) || c.count <= 0) return fail('badValue')
+    w.traysTotal += c.count
+    w.traysLoose += c.count
+    return { ok: true, id: 0 }
+  }
 
   const o = w.objects.get(c.id)
   if (!o) return fail('notFound')

@@ -23,10 +23,12 @@ export const State = {
   PACK: 8,
   GATE_WALK: 9,
   GATE_WAIT: 10,
+  /** Stojí u odkládání a čeká na prázdné boxy. */
+  WAIT_TRAYS: 11,
 } as const
 
 /** Proč cestující nemůže dál. Fronta problém není. */
-export const Problem = { NONE: 0, NO_STATION: 1, NO_PATH: 2, NO_BELT: 3 } as const
+export const Problem = { NONE: 0, NO_STATION: 1, NO_PATH: 2, NO_BELT: 3, NO_RETURNS: 4, NO_TRAYS: 5 } as const
 
 /** Kde je box. */
 export const Loc = {
@@ -45,7 +47,7 @@ export const MAX_BOXES = 3
 
 const PERSON_KEYS = [
   'stage', 'state', 'tile', 'to', 'prog', 'dur', 'station', 'slot', 'timer', 'chain',
-  'flight', 'boxes', 'box0', 'box1', 'box2', 'problem', 'look',
+  'flight', 'boxes', 'box0', 'box1', 'box2', 'problem', 'look', 'trays',
 ] as const
 const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last'] as const
 export const CELL_KEYS = [
@@ -57,6 +59,23 @@ export const CELL_KEYS = [
 export type PersonKey = (typeof PERSON_KEYS)[number]
 export type BoxKey = (typeof BOX_KEYS)[number]
 export type CellKey = (typeof CELL_KEYS)[number]
+
+export const PorterState = { IDLE: 0, FETCH: 1, BACK: 2 } as const
+
+/** Nosič boxů. Patří k vratnému bodu a jako jediný prochází rámem oběma směry. */
+export interface Porter {
+  tile: number
+  to: number
+  prog: number
+  dur: number
+  state: number
+  target: number
+  load: number
+  timer: number
+}
+
+/** Proč objekt nefunguje. */
+export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | null
 
 export interface GameObject {
   id: number
@@ -75,6 +94,7 @@ export interface GameObject {
   /** Pole za rámem nebo před vstupem, jinak -1. */
   exit: number
   usable: boolean
+  issue: Issue
   /** První buňka pásu nebo -1. */
   cell: number
   /** Kdo je u obsluhy, -1 = volno. */
@@ -90,8 +110,17 @@ export interface GameObject {
   flight: number
   /** Tiky, kdy objekt někoho nebo něco odbavil, za poslední minutu. */
   log: number[]
+  /** Boxy připravené u vratného bodu, u vyzvednutí prázdné boxy k odvozu. */
+  trays: number
+  porter: Porter | null
+  /** Jakou část času objekt pracuje a jakou stojí, protože nemá kam pustit dál (0–1). */
+  working: number
+  blocked: number
   field: Int32Array | null
   fieldVersion: number
+  /** Totéž pro zaměstnance, ti smějí i rámem. */
+  staffField: Int32Array | null
+  staffFieldVersion: number
 }
 
 export interface Flight {
@@ -121,6 +150,7 @@ export class World {
   /** Id objektu na poli, 0 = volno. */
   objectAt: Int32Array
   walkable: Uint8Array
+  staffWalkable: Uint8Array
   /** Která fronta zabírá pole a kolikáté místo to je. */
   chainOwner: Int32Array
   chainPos: Int32Array
@@ -128,6 +158,13 @@ export class World {
   people = new Pool<PersonKey>(PERSON_KEYS)
   boxes = new Pool<BoxKey>(BOX_KEYS)
   strays = 0
+  /** Všechny boxy, které hráč má, a z nich ty ve skladu mimo mapu. */
+  traysTotal: number
+  traysLoose: number
+  /** Mzdy: denní součet, nezaplacená část (Kč × tik) a zaplaceno celkem. */
+  wagesPerDay = 0
+  wagesDue = 0
+  wagesPaid = 0
 
   cells: Fields<CellKey> = makeFields(CELL_KEYS, 0)
   cellCount = 0
@@ -153,6 +190,9 @@ export class World {
     this.objectAt = new Int32Array(n)
     this.walkable = new Uint8Array(n)
     for (let t = 0; t < n; t++) this.walkable[t] = t % this.width === this.wallX ? 0 : 1
+    this.staffWalkable = this.walkable.slice()
+    this.traysTotal = data.traysStart
+    this.traysLoose = data.traysStart
     this.chainOwner = new Int32Array(n)
     this.chainPos = new Int32Array(n)
   }

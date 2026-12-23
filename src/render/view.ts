@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js'
 import type { GameData } from '../data/game.ts'
-import type { MapObject } from '../worker/protocol.ts'
+import type { MapObject, ObjectStatus } from '../worker/protocol.ts'
 import { makeAtlas } from './atlas.ts'
 import { Entities } from './entities.ts'
 import { bounds, chevron, MapLayer } from './map.ts'
@@ -35,7 +35,7 @@ export class View {
     host.appendChild(this.app.canvas)
     this.entities = new Entities(makeAtlas(company))
     this.app.stage.eventMode = 'none'
-    this.world.addChild(this.map.layer, this.entities.layer, this.marks)
+    this.world.addChild(this.map.layer, this.map.live, this.entities.layer, this.marks)
     this.app.stage.addChild(this.world)
     this.app.ticker.add(() => this.tick())
     // PixiJS kreslí s nízkou prioritou, tohle běží až po něm.
@@ -62,6 +62,10 @@ export class View {
   setMap(data: GameData, objects: MapObject[]): void {
     this.data = data
     this.map.draw(data, objects)
+  }
+
+  setStatus(status: ObjectStatus[], overlay: boolean): void {
+    this.map.drawLive(status, overlay, this.data.reclaimLimit)
   }
 
   read(buffer: ArrayBuffer): void {

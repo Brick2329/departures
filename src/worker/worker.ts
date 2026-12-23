@@ -1,7 +1,7 @@
 import { strandedBoxes } from '../sim/belts/cells.ts'
 import { due } from '../sim/flights/flights.ts'
 import { Sim } from '../sim/sim.ts'
-import { perMinute } from '../sim/state.ts'
+import { perMinute, toTicks } from '../sim/state.ts'
 import { FRAME_MS, type FromWorker, type Info, type ToWorker } from './protocol.ts'
 
 /** Víc zameškaných snímků se nedohání, hra radši na chvíli zpomalí. */
@@ -67,7 +67,7 @@ function sendMap(): void {
     data: w.data,
     objects: [...w.objects.values()].map((o) => ({
       id: o.id, kind: o.kind, x: o.x, y: o.y, rot: o.rot, flip: o.flip,
-      tiles: o.tiles, spots: o.spots, chain: o.chain, usable: o.usable,
+      tiles: o.tiles, spots: o.spots, chain: o.chain, usable: o.usable, issue: o.issue,
     })),
   })
 }
@@ -100,6 +100,13 @@ function sendInfo(): void {
         inside: f.spawned - f.boarded, outside: due(w, f) - f.spawned,
       })),
       blockers: sim.blockers(), stranded: strandedBoxes(w), selected: info, tickMs,
+      trays: { total: w.traysTotal, loose: w.traysLoose, ready: w.ofKind('returns').reduce((n, r) => n + r.trays, 0) },
+      wages: { perDay: w.wagesPerDay, paid: w.wagesPaid },
+      day: Math.floor(w.tick / toTicks(w.data.dayLength)) + 1,
+      status: [...w.objects.values()].map((x) => ({
+        id: x.id, working: x.working, blocked: x.blocked, trays: x.trays,
+        queue: x.chain.length > 0 && x.kind !== 'reclaim' ? Math.min(1, x.queue.length / x.chain.length) : 0,
+      })),
     },
   })
 }

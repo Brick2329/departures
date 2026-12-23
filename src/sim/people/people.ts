@@ -1,6 +1,7 @@
 import type { Kind } from '../../data/objects.ts'
 import { collect, finishPacking } from '../stations/reclaim.ts'
 import { finishService } from '../stations/stations.ts'
+import { takeTrays } from '../trays/trays.ts'
 import { boxOf, Loc, Problem, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
 import { fieldOf, nextTile } from '../world/flow.ts'
 import { distance, side } from '../world/geometry.ts'
@@ -39,6 +40,9 @@ export function updatePeople(w: World): void {
       case State.TO_SLOT:
         beginService(w, i)
         break
+      case State.WAIT_TRAYS:
+        if ((w.tick + i) % RETRY === 0) beginService(w, i)
+        break
       case State.SERVE:
         if (--p.timer[i] <= 0) finishService(w, i)
         break
@@ -59,6 +63,12 @@ function beginService(w: World, i: number): void {
   const p = w.people.f
   const o = w.objects.get(p.station[i])!
   const ticks = toTicks(w.data.objects[o.kind].seconds)
+  if (o.kind === 'deposit' && !takeTrays(w, i, o)) {
+    p.state[i] = State.WAIT_TRAYS
+    p.problem[i] = Problem.NO_TRAYS
+    return
+  }
+  p.problem[i] = Problem.NONE
   p.state[i] = State.SERVE
   p.timer[i] = ticks
   if (o.kind === 'frame') {
@@ -105,10 +115,11 @@ export function choose(w: World, i: number): void {
   let best: GameObject | null = null
   let bestCost = Infinity
   let reachable = false
-  let unlinked = false
+  let unlinked: number = Problem.NONE
   for (const o of all) {
     if (!o.usable) {
-      if (kind === 'deposit' && o.spots.length > 0) unlinked = true
+      if (o.issue === 'belt') unlinked = Problem.NO_BELT
+      else if (o.issue === 'returns' && !unlinked) unlinked = Problem.NO_RETURNS
       continue
     }
     const d = fieldOf(w, o)[tile]
@@ -127,7 +138,7 @@ export function choose(w: World, i: number): void {
     if (kind === 'reclaim') setOff(w, i, zoneWithBox(w, i) ?? best, State.RECLAIM_WALK)
     else { setOff(w, i, best, State.WALK); best.inbound++ }
   } else if (!reachable) {
-    p.problem[i] = unlinked ? Problem.NO_BELT : all.length === 0 ? Problem.NO_STATION : Problem.NO_PATH
+    p.problem[i] = unlinked ? unlinked : all.length === 0 ? Problem.NO_STATION : Problem.NO_PATH
   }
 }
 
@@ -217,6 +228,12 @@ export function detach(w: World, i: number): void {
     if (o.kind === 'frame' && state === State.SERVE) p.to[i] = p.tile[i]
   }
   if (state === State.UNLOAD) p.stage[i] = Stage.FRAME
+  // Nedokončené vykládání začne znovu, prázdné boxy se vrátí do skladu.
+  if (state === State.SERVE && p.stage[i] === Stage.DEPOSIT) {
+    w.traysLoose += p.trays[i]
+    p.trays[i] = 0
+  }
+  p.problem[i] = Problem.NONE
   leave(w, i)
   p.state[i] = State.CHOOSE
 }

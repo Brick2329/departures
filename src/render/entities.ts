@@ -1,5 +1,5 @@
 import { Particle, ParticleContainer, type Texture } from 'pixi.js'
-import { CARRIES, HEADER, STRIDE, STUCK } from '../sim/snapshot.ts'
+import { CARRIES, HEADER, NEEDS_TRAYS, STRIDE, STUCK } from '../sim/snapshot.ts'
 import { FRAME_MS } from '../worker/protocol.ts'
 import { SPRITE_SCALE, type Atlas } from './atlas.ts'
 import { TILE } from './theme.ts'
@@ -61,6 +61,7 @@ export class Entities {
   private readonly atlas: Atlas
   private readonly people = new Track()
   private readonly boxes = new Track()
+  private readonly porters = new Track()
   private readonly spare: Particle[] = []
   private frame = 1
   private at = 0
@@ -82,6 +83,7 @@ export class Entities {
     this.at = performance.now()
     this.people.read(s, HEADER, s[1], this.frame)
     this.boxes.read(s, HEADER + s[1] * STRIDE, s[2], this.frame)
+    this.porters.read(s, HEADER + (s[1] + s[2]) * STRIDE, s[3], this.frame)
   }
 
   /** Rozmístí entity mezi posledními dvěma snímky. Meze záběru jsou v polích. */
@@ -93,10 +95,14 @@ export class Entities {
     for (let k = 0; k < this.people.count; k++) {
       const id = this.people.ids[k]
       const flags = this.people.state[id]
-      const texture = flags & STUCK
+      const texture = flags & NEEDS_TRAYS ? a.needsTrays : flags & STUCK
         ? (flags & CARRIES ? a.stuckWithBag : a.stuck)
         : (flags & CARRIES ? a.personWithBag : a.person)
       this.put(this.people, id, t, texture, left, top, right, bottom)
+    }
+    for (let k = 0; k < this.porters.count; k++) {
+      const id = this.porters.ids[k]
+      this.put(this.porters, id, t, this.porters.state[id] > 0 ? a.porterLoaded : a.porter, left, top, right, bottom)
     }
     const list = this.layer.particleChildren
     if (list.length !== this.used) {

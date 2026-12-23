@@ -12,7 +12,7 @@ type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kin
 
 const KINDS: [Kind, string][] = [
   ['entrance', '1'], ['counter', '2'], ['deposit', '3'], ['belt', '4'], ['xray', '5'], ['frame', '6'],
-  ['reclaim', '7'], ['gate', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'],
+  ['reclaim', '7'], ['gate', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'], ['returns', '='],
 ]
 
 interface Hooks {
@@ -20,6 +20,7 @@ interface Hooks {
   select: (id: number) => void
   reject: (e: BuildError) => void
   togglePause: () => void
+  toggleOverlay: () => void
 }
 
 /** Stavění myší a klávesami. Platnost ověřuje stejným pravidlem jako simulace. */
@@ -74,6 +75,7 @@ export class Builder {
     byId('hint').textContent = tool.type === 'remove' ? 'Klikni nebo táhni přes objekty · Esc konec'
       : tool.type === 'select' ? ''
       : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy · R otočit jeden pás · Esc konec'
+      : tool.type === 'build' && tool.kind === 'returns' ? `Odkládání musí být do ${this.mirror?.data.returnRange ?? 6} polí · Esc konec`
       : wall ? 'Přilne ke stěně · Esc konec' : 'R otočit · F přístup z druhé strany · Esc konec'
     byId('stage').dataset.tool = tool.type === 'move' ? 'build' : tool.type
     this.draw()
@@ -128,7 +130,7 @@ export class Builder {
     const fp = footprint(w, w.data.objects[kind], x, y, rot)
     if (!fp) return null
     const def = w.data.objects[kind]
-    const people = def.slots > 0 || kind === 'gate'
+    const people = def.slots > 0 || kind === 'gate' // nosič přijde k vratnému bodu odkudkoli
     return {
       tiles: fp.tiles, rot, ok: checkPlacement(w, kind, x, y, rot, ignore) === null,
       access: people ? accessTiles(w, kind, fp.tiles, rot, this.flip).filter((t) => side(w, t) !== 0) : [],
@@ -282,6 +284,7 @@ export class Builder {
       if (kind) this.use({ type: 'build', kind })
       else if (e.code === 'Space') { if (!e.repeat) this.hooks.togglePause() }
       else if (e.key === 'Escape') { this.use({ type: 'select' }); this.pick(0) }
+      else if (e.code === 'KeyQ') this.hooks.toggleOverlay()
       else if (e.code === 'KeyR') this.rotate()
       else if (e.code === 'KeyF') { this.flip = !this.flip; this.draw() }
       else if (e.code === 'KeyM') this.startMove()
@@ -297,5 +300,6 @@ export class Builder {
 /** Číslice podle polohy klávesy, na české klávesnici jsou bez Shiftu písmena. */
 function digit(e: KeyboardEvent): string {
   if (/^(Digit|Numpad)\d$/.test(e.code)) return e.code.slice(-1)
+  if (e.code === 'Equal') return '='
   return e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : ''
 }

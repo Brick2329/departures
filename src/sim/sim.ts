@@ -8,6 +8,8 @@ import { writeSnapshot } from './snapshot.ts'
 import { Problem, World } from './state.ts'
 import { updateReclaims } from './stations/reclaim.ts'
 import { updateQueues } from './stations/stations.ts'
+import { updateStats } from './stats.ts'
+import { updateTrays } from './trays/trays.ts'
 import { execute, type Command, type Result } from './world/build.ts'
 
 export interface SimOptions {
@@ -53,6 +55,8 @@ export class Sim {
       updateReclaims(this.world)
       updateQueues(this.world)
       updatePeople(this.world)
+      updateTrays(this.world)
+      updateStats(this.world)
     }
   }
 
@@ -61,14 +65,16 @@ export class Sim {
   }
 
   /** Kolik lidí nemůže dál a proč, a kolik boxů uvázlo bez cesty. */
-  problems(): { noStation: number; noPath: number; noBelt: number; strandedBoxes: number } {
+  problems(): { noStation: number; noPath: number; noBelt: number; noReturns: number; noTrays: number; strandedBoxes: number } {
     const p = this.world.people.f
-    const n = [0, 0, 0, 0]
+    const n = [0, 0, 0, 0, 0, 0]
     for (let i = 0; i < this.world.people.hi; i++) if (p.alive[i]) n[p.problem[i]]++
     return {
       noStation: n[Problem.NO_STATION],
       noPath: n[Problem.NO_PATH],
       noBelt: n[Problem.NO_BELT],
+      noReturns: n[Problem.NO_RETURNS],
+      noTrays: n[Problem.NO_TRAYS],
       strandedBoxes: strandedBoxes(this.world),
     }
   }
@@ -93,7 +99,7 @@ export class Sim {
     let h = 0x811c9dc5
     const mix = (v: number) => { h = Math.imul(h ^ v, 0x01000193) >>> 0 }
     mix(w.tick)
-    mix(w.rng.state)
+    for (const v of [w.rng.state, w.traysTotal, w.traysLoose, w.wagesDue, w.wagesPaid]) mix(v)
     for (const pool of [w.people, w.boxes]) {
       for (const key of ['alive', ...pool.keys] as const) {
         const a = (pool.f as Record<string, Int32Array>)[key]
@@ -102,7 +108,7 @@ export class Sim {
     }
     for (let i = 0; i < w.cellCount; i++) { mix(w.cells.item[i]); mix(w.cells.prog[i]) }
     for (const o of w.objects.values()) {
-      for (const v of [o.id, o.inbound, o.timer, o.flight, ...o.slots, ...o.queue, ...o.pending]) mix(v)
+      for (const v of [o.id, o.inbound, o.timer, o.flight, o.trays, ...(o.porter ? Object.values(o.porter) as number[] : []), ...o.slots, ...o.queue, ...o.pending]) mix(v)
     }
     return h
   }

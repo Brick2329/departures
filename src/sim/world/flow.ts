@@ -5,11 +5,22 @@ let queue = new Int32Array(0)
 /** Vzdálenost každého pole od stanice, -1 = nedostupné. Počítá se až při prvním použití po změně mapy. */
 export function fieldOf(w: World, o: GameObject): Int32Array {
   if (o.field && o.fieldVersion === w.version) return o.field
-  const n = w.walkable.length
-  const width = w.width
-  const field = o.field ?? new Int32Array(n)
-  o.field = field
+  o.field = flood(w, o, w.walkable, o.field)
   o.fieldVersion = w.version
+  return o.field
+}
+
+export function staffFieldOf(w: World, o: GameObject): Int32Array {
+  if (o.staffField && o.staffFieldVersion === w.version) return o.staffField
+  o.staffField = flood(w, o, w.staffWalkable, o.staffField)
+  o.staffFieldVersion = w.version
+  return o.staffField
+}
+
+function flood(w: World, o: GameObject, open: Uint8Array, reuse: Int32Array | null): Int32Array {
+  const n = open.length
+  const width = w.width
+  const field = reuse ?? new Int32Array(n)
   field.fill(-1)
   if (queue.length < n) queue = new Int32Array(n)
   let head = 0
@@ -22,10 +33,10 @@ export function fieldOf(w: World, o: GameObject): Int32Array {
     const t = queue[head++]
     const d = field[t] + 1
     const x = t % width
-    if (x > 0 && w.walkable[t - 1] && field[t - 1] < 0) { field[t - 1] = d; queue[tail++] = t - 1 }
-    if (x < width - 1 && w.walkable[t + 1] && field[t + 1] < 0) { field[t + 1] = d; queue[tail++] = t + 1 }
-    if (t >= width && w.walkable[t - width] && field[t - width] < 0) { field[t - width] = d; queue[tail++] = t - width }
-    if (t + width < n && w.walkable[t + width] && field[t + width] < 0) { field[t + width] = d; queue[tail++] = t + width }
+    if (x > 0 && open[t - 1] && field[t - 1] < 0) { field[t - 1] = d; queue[tail++] = t - 1 }
+    if (x < width - 1 && open[t + 1] && field[t + 1] < 0) { field[t + 1] = d; queue[tail++] = t + 1 }
+    if (t >= width && open[t - width] && field[t - width] < 0) { field[t - width] = d; queue[tail++] = t - width }
+    if (t + width < n && open[t + width] && field[t + width] < 0) { field[t + width] = d; queue[tail++] = t + width }
   }
   return field
 }

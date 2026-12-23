@@ -1,12 +1,14 @@
 import { Loc, State, toTicks, type World } from './state.ts'
 import { DX, DY } from './world/geometry.ts'
 
-/** Hlavička: tick, počet lidí, počet boxů na pásech. */
-export const HEADER = 3
+/** Hlavička: tick, počet lidí, počet boxů na pásech, počet nosičů. */
+export const HEADER = 4
 /** Příznaky přičtené ke stavu cestujícího: nemá kam jít, má věci u sebe. */
 export const STUCK = 32
 export const CARRIES = 64
-/** Na entitu: id, x, y, stav. U boxu je místo stavu 1 = po kontrole. */
+/** Čeká u odkládání na prázdné boxy. */
+export const NEEDS_TRAYS = 128
+/** Na entitu: id, x, y, stav. U boxu je místo stavu 1 = po kontrole, u nosiče počet boxů. */
 export const STRIDE = 4
 
 /**
@@ -15,7 +17,7 @@ export const STRIDE = 4
  * Souřadnice jsou v polích, střed pole má ,5.
  */
 export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer {
-  const need = (HEADER + STRIDE * (w.people.count + w.boxes.count)) * 4
+  const need = (HEADER + STRIDE * (w.people.count + w.boxes.count + w.ofKind('returns').length)) * 4
   const buffer = reuse && reuse.byteLength >= need ? reuse : new ArrayBuffer(Math.max(4096, need * 2))
   const out = new Float32Array(buffer)
   const p = w.people.f
@@ -34,7 +36,8 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     out[o + 2] = ay + (Math.floor(b / width) - ay) * t + 0.5
     const stuck = p.state[i] === State.CHOOSE && p.problem[i] > 0
     const carries = p.boxes[i] === 0 || w.boxes.f.loc[p.box0[i]] === Loc.CARRIED
-    out[o + 3] = p.state[i] + (stuck ? STUCK : 0) + (carries ? CARRIES : 0)
+    out[o + 3] = p.state[i] + (stuck ? STUCK : 0) + (carries ? CARRIES : 0) +
+      (p.state[i] === State.WAIT_TRAYS ? NEEDS_TRAYS : 0)
     o += STRIDE
   }
 
@@ -54,9 +57,24 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     o += STRIDE
     boxes++
   }
+  let porters = 0
+  for (const r of w.ofKind('returns')) {
+    const h = r.porter
+    if (!h) continue
+    const t = h.tile === h.to ? 0 : h.prog / h.dur
+    const ax = h.tile % width
+    const ay = Math.floor(h.tile / width)
+    out[o] = r.id
+    out[o + 1] = ax + ((h.to % width) - ax) * t + 0.5
+    out[o + 2] = ay + (Math.floor(h.to / width) - ay) * t + 0.5
+    out[o + 3] = h.load
+    o += STRIDE
+    porters++
+  }
   out[0] = w.tick
   out[1] = w.people.count
   out[2] = boxes
+  out[3] = porters
   return buffer
 }
 

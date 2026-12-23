@@ -2,6 +2,7 @@ import type { Contract, GameData } from '../data/game.ts'
 import type { Placement } from '../data/layouts.ts'
 import type { Kind } from '../data/objects.ts'
 import type { Blocker } from '../sim/sim.ts'
+import type { Issue } from '../sim/state.ts'
 import type { BuildError, Command } from '../sim/world/build.ts'
 
 /** Jak často chodí snímky (ms). Odpovídá jednomu tiku při rychlosti 1×. */
@@ -27,6 +28,17 @@ export interface MapObject {
   spots: number[]
   chain: number[]
   usable: boolean
+  issue: Issue
+}
+
+/** Průběžný stav objektu pro přehled vytížení. */
+export interface ObjectStatus {
+  id: number
+  working: number
+  blocked: number
+  /** Zaplnění fronty 0–1. */
+  queue: number
+  trays: number
 }
 
 export interface FlightInfo {
@@ -49,6 +61,10 @@ export interface Info {
   flights: FlightInfo[]
   blockers: Blocker[]
   stranded: number
+  trays: { total: number; ready: number; loose: number }
+  wages: { perDay: number; paid: number }
+  day: number
+  status: ObjectStatus[]
   selected: { id: number; queue: number; coming: number; busy: number; perMinute: number; boxes: number } | null
   /** Průměrná doba jednoho tiku (ms). */
   tickMs: number

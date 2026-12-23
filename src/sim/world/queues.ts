@@ -14,10 +14,19 @@ export function rebuildQueues(w: World): void {
     const def = w.data.objects[o.kind]
     o.chain = []
     o.spots = []
+    o.issue = null
     while (o.slots.length < def.slots) o.slots.push(-1)
     if (o.exit >= 0) reserved.add(o.exit)
     if (o.kind === 'entrance') {
       o.usable = o.exit >= 0 && w.walkable[o.exit] === 1
+      o.issue = o.usable ? null : 'space'
+      continue
+    }
+    if (o.kind === 'returns') {
+      // Nosič přijde z kterékoli strany.
+      o.spots = [0, 1, 2, 3].map((d) => step(w, o.tiles[0], d)).filter((t) => t >= 0 && w.walkable[t])
+      o.usable = o.spots.length > 0
+      o.issue = o.usable ? null : 'space'
       continue
     }
     if (def.slots === 0 && o.kind !== 'gate') {
@@ -28,6 +37,7 @@ export function rebuildQueues(w: World): void {
     for (const t of o.spots) reserved.add(t)
     o.usable = o.spots.length > 0
     if (o.kind === 'frame') o.usable &&= o.exit >= 0 && w.walkable[o.exit] === 1
+    o.issue = o.usable ? null : 'space'
     if (def.queue > 0 && o.usable) growing.push(o)
   }
 
