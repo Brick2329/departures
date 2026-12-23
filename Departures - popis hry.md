@@ -1,0 +1,224 @@
+# Departures – popis hry
+
+Dec 23, 2026 · @Tomáš
+
+## Vize a pilíře
+
+Departures je webová izometrická hra o budování a optimalizaci letištního odbavení na nekonečném letišti. Hráč staví linky, kterými cestující a jejich zavazadla projdou od vstupu do letadla. Cílem je co nejvyšší průtok.
+
+1. **Optimalizace bez časového tlaku.** Žádné odpočty ani zmeškané lety. Letadlo odletí, jakmile se naplní, a uvolní stání dalšímu. Pomalý systém jen méně vydělává.
+2. **Člověk a zavazadlo jdou zvlášť.** U kontroly se rozdělí a musí se znovu sejít. Cestující bez svého zavazadla neodejde.
+3. **Viditelná úzká hrdla.** Hráč na první pohled pozná, kde se tok zadrhává.
+4. **Obtížnost si volí hráč** výběrem kontraktů.
+5. **Výkon.** Plynulý chod i se stovkami cestujících.
+
+### Herní smyčka
+
+1. Přijmi kontrakt na lety.
+2. Postav nebo uprav linku.
+3. Sleduj tok a najdi úzké hrdlo.
+4. Vydělej na odletech a rozšiř letiště.
+5. Vezmi náročnější kontrakt.
+
+Inspirací je Factorio a shapez.io. Hra ale neřeší celé letiště jako SimAirport, soustředí se na tok odbavením.
+
+## Svět a cesta cestujícího
+
+Letiště je čtvercová mřížka zobrazená izometricky. Hráč objekty umisťuje, otáčí, přesouvá a bourá. Plocha se rozšiřuje nákupem dalších parcel bez horního limitu. Simulaci lze pozastavit a zrychlit (1×, 2×, 4×), stavět jde i v pauze.
+
+### Cesta cestujícího
+
+1. Přijde vstupem s letem, gatem, příručním zavazadlem (batoh, kabelka, kufřík, příruční kufr) a někdy i s kufrem k odbavení.
+2. Odbaví se na přepážce s logem své letecké společnosti a odloží tam odbavovaný kufr na pás.
+3. Vystojí frontu na bezpečnostní kontrolu.
+4. V odkládací zóně vezme 1–3 boxy, vyloží věci a zavazadlo a pošle je na pás k rentgenu.
+5. Sám projde magnetickým rámem. Při pípnutí následuje ruční prohlídka.
+6. Na konci pásu čeká na všechny své věci. Podezřelé zavazadlo odbočí na dodatečnou kontrolu.
+7. Sbalí se a prázdné boxy zůstanou ve výstupní zóně.
+8. Pokud mu zbývá volný čas, může do obchodů.
+9. Dojde ke gatu a čeká na nástup.
+
+Letadlo odletí, když jsou na palubě všichni cestující i všechny jejich odbavené kufry. Jeden zaseknutý cestující tak blokuje celé stání.
+
+### Pravidla toku
+
+- Fronty a pásy mají omezenou kapacitu. Plný úsek zastaví vše před sebou.
+- Pásy mají směr, napojují se na sebe, na rentgen a dají se větvit a slučovat.
+- Zavazadlo je vázané na konkrétního cestujícího. Cizí si nikdo nevezme.
+- Zbourání nebo přesun objektu nikdy nic neztratí. Lidé a věci se vrátí do nejbližší fronty.
+- Chybí-li cestující cesta k cíli, hra to viditelně označí.
+
+### Spojky, rozdělovače a křížení
+
+- **Spojka** slučuje 2–3 pásy do jednoho, například dvě odkládací zóny k jednomu rentgenu. Vstupy se střídají.
+- **Rozdělovač** dělí 1 pás na 2–3, například z jednoho rentgenu do dvou vyzvedávacích zón. Ve výchozím režimu posílá věci do volné větve a jejich majitel jde za nimi.
+- **Filtr** na rozdělovači třídí podle barvy a loga společnosti nebo podle výsledku kontroly. Ostatní jde druhou větví.
+- **Křížení** (most nebo tunel) vede jeden pás přes druhý bez propojení.
+
+### Odbavená zavazadla
+
+Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou po vlastních pásech na **nakládku** u gatu. Kufr má barvu své společnosti a hráč kufry slučuje a třídí filtrem podle barvy. Gate patří vždy jedné společnosti, takže barva určuje i cílovou nakládku. Bez všech kufrů letadlo neodletí.
+
+## Objekty, boxy a zaměstnanci
+
+Časy jsou v sekundách simulace při rychlosti 1×. Všechny hodnoty jsou výchozí a budou se ladit.
+
+| Objekt | Funkce | Obsluha | Výchozí čas | Vylepšení |
+| --- | --- | --- | --- | --- |
+| Vstup | přivádí cestující | ne | podle kontraktů | – |
+| Check-in přepážka | odbavení pro společnost nebo let | 1 | 8 s | rychlost, samoobsluha |
+| Odkládací zóna | vyložení věcí do boxů | ne | 10 s | více míst |
+| Pás | dopravuje boxy a zavazadla | ne | 1 pole/s | rychlost |
+| Rentgen | kontroluje věci | 1 | 6 s na kus | rychlost, méně falešných poplachů |
+| Magnetický rám | kontroluje osoby | 1 | 2 s | méně pípnutí |
+| Ruční prohlídka | osoby po pípnutí | 1 | 12 s | rychlost |
+| Dodatečná kontrola | podezřelá zavazadla | 1 | 15 s | rychlost |
+| Vyzvedávací zóna | sbalení věcí | ne | 8 s | více míst |
+| Vratný bod boxů | zásoba u odkládací zóny | 1 | – | větší kapacita |
+| Gate | čekání a nástup | 1 | – | větší letadla |
+| Obchod | příjem z volného času | 1 | 15 s | vyšší útrata |
+| Spojka / rozdělovač | slučuje, dělí a třídí pásy | ne | rychlost pásu | filtr |
+| Nakládka zavazadel | nakládá odbavené kufry u gatu | 1 | 3 s na kus | rychlost |
+| Tunel pro zavazadla | kontroluje odbavené kufry ve stěně | ne | 4 s na kus | rychlost |
+
+### Boxy
+
+Boxů je omezený počet, na začátku 20, další se kupují. Nosič boxů je převáží po 5 z výstupní zóny k odkládací. Když boxy dojdou, odkládání stojí. Když se hromadí na výstupu, zablokují pás. Pozdější vylepšení je automatický vratný dopravník, který si hráč musí prostorově vyřešit.
+
+### Zaměstnanci
+
+Zaměstnanec patří ke svému objektu a nepřesouvá se. Postavením objektu vzniká i pracovní místo a mzda se platí za herní den (výchozí 10 minut simulace). Nosič boxů patří k vratnému bodu.
+
+## Kontrakty a ekonomika
+
+Hráč si vybírá z nabídky kontraktů. Každý kontrakt patří smyšlené letecké společnosti s vlastním logem a barvou. Logo hráč přiřazuje přepážkám. Aktivní kontrakt posílá lety, dokud ho hráč neukončí. Odletová tabule ukazuje let, gate, stav naplnění a chybějící cestující.
+
+| Typ kontraktu | Cestující na let | Zvláštnost | Odměna |
+| --- | --- | --- | --- |
+| Regionální | 12 | žádná, úvodní | nízká |
+| Byznys | 20 | rychlí, často notebook navíc, rádi nakupují | vyšší za osobu |
+| Dovolená | 40 | rodiny, pomalé vykládání, více boxů | střední |
+| Dálkový | 80 | velká zavazadla, častější dodatečná kontrola | vysoká |
+
+### Peníze a reputace
+
+- **Peníze** plynou za každý odletěný let a z obchodů. Platí se jimi stavby, boxy, parcely, vylepšení a mzdy.
+- **Reputace** roste s odlety a spokojenými cestujícími. Odemyká větší kontrakty a nové objekty.
+- Samostatné body hra nemá.
+- Více přijatých kontraktů znamená více cestujících. Více gatů umožní plnit více letů najednou.
+
+### Komerční zóna
+
+Každý cestující má při vstupu rozpočet volného času (výchozí 180 s). Co mu zbude po kontrole, může strávit v obchodech cestou ke gatu. Překročení nic netrestá, jen nenakupuje a je méně spokojený. Obchody zabírají místo, stojí mzdu a prodlužují cestu, takže jejich umístění je součást optimalizace. Cestující se vrátí ke gatu dřív, než mu volný čas vyprší.
+
+### Ochrana před slepou uličkou
+
+- Hra nemá prohru ani bankrot.
+- Bourání vrací 100 % ceny, aby se přestavování vyplatilo.
+- Při záporném zůstatku nelze stavět, dál ale jde bourat a ukončovat kontrakty.
+- Úvodní kontrakt je ziskový i s jedinou základní linkou.
+
+## Grafika a ovládání
+
+Grafika je čistá a jednoduchá izometrie, čitelnost má přednost před detailem. V prvních fázích stačí geometrické tvary.
+
+- Barva společnosti je čitelna na cestujícím i na všech jeho zavazadlech.
+- Přepínatelná vrstva ukazuje fronty, zahlcená místa a vytížení stanic.
+- Kliknutí na objekt zobrazí průtok, frontu a obsluhu.
+- Panel ukazuje cestující za minutu, příjmy, mzdy a volné boxy.
+- Primární cíl je desktop s myší a klávesnicí: stavění tažením, R pro otočení, mezerník pro pauzu, kolečko pro zoom.
+- Krátký úvod vede hráče první linkou.
+
+### Postavy a zavazadla
+
+Vzorem jsou jednotky v Age of Empires: každá postava má vlastní podobu, a přesto je zřejmé, komu patří.
+
+- Postavy se liší postavou, vlasy, oblečením a doplňky. Nejsou to jednobarevné siluety.
+- Každý cestující viditelně nese své příruční zavazadlo a kufr k odbavení, pokud ho má.
+- Batohy, kabelky, kufříky i kufry mají více tvarových variant.
+- Barva společnosti je jen část vzhledu, například bunda, čepice, pruh nebo visačka. Zbytek má neutrální a přirozené tóny.
+- Barva musí být poznat i při oddálení. Malý tvarový znak společnosti pomáhá při poruchách barvocitu.
+- Kvůli výkonu se varianty skládají z vrstev ve sprite atlasu a přebarvuje se jen vrstva společnosti.
+
+### Schvalování vizuálů
+
+Vizuály všech objektů, postav a zavazadel vytvoří Opus a předloží je ke schválení, než je zapojí do hry. Ukáže je jako samostatnou přehledovou stránku v izometrii, v herní velikosti i zvětšené, ve všech barvách společností.
+
+### Barvy a styl
+
+Plochá izometrie bez přechodů a stínů. Šedé je letiště, výrazná barva patří jen společnostem, toku a problémům.
+
+- Podlaha #E4E7E2, objekty #B9C0C8, pásy #4C5666, text a UI #1C2430.
+- Plynulý stav #2E8B57, fronta #F2B705, zácpa #D13B2E.
+- Vltavia Air: #2457D6, kruh. Solara: #B85400, trojúhelník. Nordika: #0B6E64, čtverec. Kormorán: #6B2FA0, kosočtverec.
+- Písma: Space Grotesk pro nadpisy a čísla, Inter pro text, IBM Plex Mono pro odletovou tabuli.
+
+## Technické požadavky
+
+- TypeScript, Vite, vykreslování přes PixiJS (WebGL), UI v HTML/CSS. Bez backendu.
+- Simulace je oddělená od vykreslování: čisté TypeScript jádro bez DOM, běžící ve Web Workeru.
+- Pevný tick 20 Hz, vykreslování mezi tiky interpoluje.
+- Deterministická simulace se seedovaným generátorem náhody, aby šly chyby zopakovat.
+- Hledání cest pomocí flow fieldů pro každý cíl, přepočet jen po změně mapy.
+- Object pooling, sprite atlas, vykreslování jen viditelných částí mapy.
+- Parametry objektů, kontraktů a ekonomiky jsou v datových souborech, ne v kódu.
+- Automatické ukládání do IndexedDB s verzí formátu, export a import uložené hry.
+- Testy ve Vitest nad simulací bez grafiky.
+
+**Cíl výkonu:** 60 FPS při 1000 cestujících na běžném notebooku. Ověří se zátěžovou scénou.
+
+**Nasazení:** GitHub Pages přes GitHub Actions. Hra je čistě statická, Vite má nastavené `base` na název repozitáře. Nepoužívá SharedArrayBuffer, data z Web Workeru předává přes postMessage.
+
+## Zóny, rozměry a začátek hry
+
+### Veřejná a bezpečnostní zóna
+
+Letiště dělí pevná bezpečnostní stěna. Před ní je vstup a check-in, za ní obchody a gaty. Lidé projdou jen magnetickým rámem, příruční věci jen rentgenem a odbavené kufry jen tunelem pro zavazadla. Hráč tyto průchody umísťuje do stěny. S novou parcelou se stěna prodlouží sama.
+
+### Rozměry objektů
+
+Objekty lze otáčet. Pás vstupuje na jedné kratší straně a vystupuje na protější, lidé přistupují z delší strany.
+
+Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datových souborech. Ve vývojové verzi je ladicí panel, kde jdou měnit za běhu.
+
+| Objekt | Pole |
+| --- | --- |
+| Pás, spojka, rozdělovač, rám, vratný bod | 1×1 |
+| Přepážka, odkládací a vyzvedávací zóna, nakládka, tunel | 1×2 |
+| Rentgen | 1×3 |
+| Obchod | 2×2 |
+| Gate | 3×4 |
+
+### Začátek hry
+
+- Plocha se stěnou uprostřed. Výchozí odhad 20×14 polí se bude ladit za běhu.
+- Peníze na jednu základní linku a přibližně 20 % rezervy.
+- Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod, tunel, nakládka a gate.
+- První kontrakt: regionální lety Vltavia Air.
+- Spojky, rozdělovače a filtr se odemknou s druhou společností.
+
+### Fronty a příchody
+
+- Cestující si vybere vhodnou stanici s nejkratším odhadem chůze a čekání a frontu už nemění.
+- Cestující jednoho letu přicházejí rovnoměrně během 60 s.
+- Další let se ohlásí po odletu předchozího.
+- Když je vstup plný, další cestující čekají venku bez postihu.
+
+## Fáze vývoje
+
+Pracuj po fázích. Po každé nech hru spustitelnou, popiš, jak ji vyzkoušet, a počkej na schválení.
+
+| Fáze | Obsah | Hotovo, když |
+| --- | --- | --- |
+| 1. Jádro | mřížka, cestující, fronty, pásy, spojky, rozdělovače, testy | testy ověří cestu od vstupu ke gatu |
+| 2. Hratelný prototyp | jedna linka, 2D čtverečky, stavění, odlet letadla, ladicí panel | hráč postaví linku a letadlo odletí |
+| 3. Boxy a personál | koloběh boxů, nosiči, mzdy, přehled vytížení | nedostatek boxů viditelně brzdí tok |
+| 4. Progres | kontrakty s logy, odbavené kufry a nakládka, peníze, reputace, parcely, ukládání | hru lze hrát hodinu a načíst zpět |
+| 5. Izometrie | návrh vizuálů ke schválení, pak grafika, animace, optimalizace | 60 FPS při 1000 cestujících |
+| 6. Rozšíření | obchody, typy cestujících, dodatečná kontrola, vylepšení | každý prvek mění, jak hráč staví |
+
+## Mimo první verzi a otevřené otázky
+
+Mimo první verzi: multiplayer, mobilní ovládání, zvuk, přílety a přestupy.
+
+- [ ] Ceny objektů, mzdy a odměny: první návrh udělá vývoj ve fázi 4, základní linka se má zaplatit asi za 5 letů

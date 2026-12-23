@@ -1,0 +1,56 @@
+import type { GameObject, World } from '../state.ts'
+import { accessDir, accessTiles, side, step } from './geometry.ts'
+
+/**
+ * Rozvrhne místa obsluhy a fronty na volná pole před stanicemi.
+ * Fronty rostou střídavě po jednom poli, aby si sousední stanice dělily místo spravedlivě.
+ */
+export function rebuildQueues(w: World): void {
+  w.chainOwner.fill(0)
+  const reserved = new Set<number>()
+  const growing: GameObject[] = []
+
+  for (const o of w.objects.values()) {
+    const def = w.data.objects[o.kind]
+    o.chain = []
+    o.spots = []
+    while (o.slots.length < def.slots) o.slots.push(-1)
+    if (o.exit >= 0) reserved.add(o.exit)
+    if (o.kind === 'entrance') {
+      o.usable = o.exit >= 0 && w.walkable[o.exit] === 1
+      continue
+    }
+    if (def.slots === 0 && o.kind !== 'gate') {
+      o.usable = true
+      continue
+    }
+    o.spots = accessTiles(w, o.kind, o.tiles, o.rot, o.flip).filter((t) => w.walkable[t])
+    for (const t of o.spots) reserved.add(t)
+    o.usable = o.spots.length > 0
+    if (o.kind === 'frame') o.usable &&= o.exit >= 0 && w.walkable[o.exit] === 1
+    if (def.queue > 0 && o.usable) growing.push(o)
+  }
+
+  const free = (t: number, s: number) =>
+    t >= 0 && w.walkable[t] === 1 && side(w, t) === s && w.chainOwner[t] === 0 && !reserved.has(t)
+
+  let active = growing
+  while (active.length > 0) {
+    active = active.filter((o) => {
+      if (o.chain.length >= w.data.objects[o.kind].queue) return false
+      const out = o.kind === 'frame' ? (o.rot + 2) % 4 : accessDir(o.rot, o.flip)
+      const tails = o.chain.length > 0 ? [o.chain[o.chain.length - 1]] : o.spots
+      for (const turn of [0, 1, 3, 2]) {
+        for (const tail of tails) {
+          const t = step(w, tail, (out + turn) % 4)
+          if (!free(t, side(w, o.spots[0]))) continue
+          w.chainOwner[t] = o.id
+          w.chainPos[t] = o.chain.length
+          o.chain.push(t)
+          return true
+        }
+      }
+      return false
+    })
+  }
+}

@@ -1,0 +1,57 @@
+import { State, toTicks, type World } from './state.ts'
+import { DX, DY } from './world/geometry.ts'
+
+/** Hlavička: tick, počet lidí, počet boxů na pásech. */
+export const HEADER = 3
+/** Na entitu: id, x, y, stav. */
+export const STRIDE = 4
+
+/**
+ * Zapíše pozice do jednoho bufferu, který jde z workeru předat bez kopírování.
+ * Vrácený buffer jde příště předat znovu, nový vznikne, jen když je starý malý.
+ * Souřadnice jsou v polích, střed pole má ,5.
+ */
+export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer {
+  const need = (HEADER + STRIDE * (w.people.count + w.boxes.count)) * 4
+  const buffer = reuse && reuse.byteLength >= need ? reuse : new ArrayBuffer(Math.max(4096, need * 2))
+  const out = new Float32Array(buffer)
+  const p = w.people.f
+  const width = w.width
+  let o = HEADER
+
+  for (let i = 0; i < w.people.hi; i++) {
+    if (!p.alive[i]) continue
+    const a = p.tile[i]
+    const b = p.to[i]
+    const t = a === b ? 0 : p.prog[i] / p.dur[i]
+    const ax = a % width
+    const ay = Math.floor(a / width)
+    out[o] = i
+    out[o + 1] = ax + ((b % width) - ax) * t + 0.5
+    out[o + 2] = ay + (Math.floor(b / width) - ay) * t + 0.5
+    // Problém se přičítá jako stovky, aby ho šlo zobrazit bez další zprávy.
+    out[o + 3] = p.state[i] + (p.state[i] === State.CHOOSE ? p.problem[i] * 100 : 0)
+    o += STRIDE
+  }
+
+  const c = w.cells
+  const beltTicks = toTicks(1 / w.data.beltSpeed)
+  const scanTicks = toTicks(w.data.objects.xray.seconds)
+  let boxes = 0
+  for (let i = 0; i < w.cellCount; i++) {
+    if (c.item[i] < 0) continue
+    // Do středu pole jede box směrem, odkud přijel, ze středu směrem pásu.
+    const t = Math.min(1, c.prog[i] / (c.slow[i] ? scanTicks : beltTicks)) - 0.5
+    const dir = t < 0 ? c.from[i] : c.dir[i]
+    out[o] = c.item[i]
+    out[o + 1] = (c.tile[i] % width) + 0.5 + DX[dir] * t
+    out[o + 2] = Math.floor(c.tile[i] / width) + 0.5 + DY[dir] * t
+    out[o + 3] = w.boxes.f.screened[c.item[i]]
+    o += STRIDE
+    boxes++
+  }
+  out[0] = w.tick
+  out[1] = w.people.count
+  out[2] = boxes
+  return buffer
+}
