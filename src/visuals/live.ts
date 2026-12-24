@@ -9,11 +9,12 @@ import { heading } from '../render/iso/heading.ts'
 import { LOOKS, person, STAFF } from '../render/iso/people.ts'
 import { Sim } from '../sim/sim.ts'
 import { AIRLINE_SHIFT, CARRIES, HAS_BAG, HEADER, IS_BAG, NEEDS_TRAYS, STRIDE, STUCK } from '../sim/snapshot.ts'
+import { feedOf } from '../sim/belts/cells.ts'
 import { State, type GameObject } from '../sim/state.ts'
 import { accessDir, DX, DY } from '../sim/world/geometry.ts'
 
-export const LIVE_W = 34 * 32 + 40
-export const LIVE_H = 34 * 16 + 90
+export const LIVE_W = 39 * 32 + 40
+export const LIVE_H = 39 * 16 + 90
 
 interface Dot { x: number; y: number; dir: number; moving: boolean }
 
@@ -77,7 +78,7 @@ export class Live {
     for (const o of w.objects.values()) {
       prims.push(...objectModel(o.kind, o.x, o.y, o.rot, o.flip, {
         airline: airlines[o.airline], move: this.time, trays: o.trays,
-        filter: airlines[o.filter] ?? null, filterOut: o.filterOut, number: o.kind === 'gate' ? ++gates : 0, active: this.active(o),
+        filter: airlines[o.filter] ?? null, filterOut: o.filterOut, bend: this.bend(o), ends: 3, number: o.kind === 'gate' ? ++gates : 0, active: this.active(o),
         work: this.working(o) ? workPhase(this.time + o.id) : undefined,
       }).prims)
     }
@@ -112,7 +113,7 @@ export class Live {
         if (p.state[e.id] === State.GATE_WAIT && o && !b.moving) {
           const spot = gateSpot(p.slot[e.id])
           sit = spot.sit
-          pose.dir = (accessDir(o.rot, o.flip) + (spot.look > 0 ? 0 : 2)) % 4
+          pose.dir = spot.look === 0 ? 0 : spot.look > 0 ? 1 : 3
         }
         let bag = (e.flags & HAS_BAG) !== 0
         if (bag && o?.kind === 'counter' && p.state[e.id] === State.SERVE) {
@@ -129,6 +130,11 @@ export class Live {
       prims.push(...new Model(x - 0.5, y - 0.5, 1, 1).sprite(0.5, 0.5, 0.04, 0.3, 1.3, draw).prims)
     }
     paint(g, prims)
+  }
+
+  private bend(o: GameObject): number {
+    const feed = feedOf(this.sim.world, o)
+    return feed < 0 ? 0 : feed === (o.rot + 3) % 4 ? 1 : feed === (o.rot + 1) % 4 ? -1 : 0
   }
 
   /** Rentgen skenuje, rámem někdo prochází, na váze leží kufr. */

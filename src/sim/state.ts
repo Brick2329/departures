@@ -68,7 +68,7 @@ const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 
 export const CELL_KEYS = [
   'obj', 'tile', 'dir', 'from', 'item', 'prog', 'slow', 'split', 'next',
   'in0', 'in1', 'in2', 'out0', 'out1', 'out2',
-  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes',
+  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes', 'bend',
 ] as const
 
 export type PersonKey = (typeof PERSON_KEYS)[number]
@@ -87,10 +87,14 @@ export interface Porter {
   target: number
   load: number
   timer: number
+  /** Zbytek cesty, od konce. Naplánuje se při vykročení podle toho, kde zrovna stojí lidé. */
+  path: number[]
+  /** Už kvůli někomu v cestě jednou přeplánoval. */
+  detour: number
 }
 
 /** Proč objekt nefunguje. */
-export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | 'gate' | null
+export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | null
 
 export interface GameObject {
   id: number
@@ -114,6 +118,8 @@ export interface GameObject {
   spots: number[]
   /** Pole fronty od hlavy ke konci. */
   chain: number[]
+  /** Fronta vyznačená páskami, od stanice ke konci. Prázdná = tvar si zvolí hra. */
+  lane: number[]
   /** Pole za rámem nebo před vstupem, jinak -1. */
   exit: number
   usable: boolean
@@ -213,6 +219,8 @@ export class World {
 
   /** Pole, kudy se má chodit jen v nouzi: místa obsluhy, výstupy a stanoviště nosičů. */
   reserved = new Uint8Array(0)
+  /** Která fronta s páskami na poli leží. Procházet se tudy nedá, jen čekat. */
+  laneAt = new Int32Array(0)
   /** Kdo na poli stojí nebo na něj vchází (číslo + 1). Každé pole pojme jednoho člověka. */
   occupant = new Int32Array(0)
   /** Kdo si pole vybral, aby na něm počkal na své věci (číslo + 1). */
@@ -266,13 +274,25 @@ export class World {
     this.reserved = new Uint8Array(n)
     this.occupant = new Int32Array(n)
     this.claims = new Int32Array(n)
-    for (let t = 0; t < n; t++) this.walkable[t] = t % this.width === this.wallX ? 0 : 1
+    this.laneAt = new Int32Array(n)
+    this.staffWalkable = new Uint8Array(n)
     for (const o of this.objects.values()) {
-      for (const t of o.tiles) { this.objectAt[t] = o.id; this.walkable[t] = 0 }
+      for (const t of o.tiles) this.objectAt[t] = o.id
       this.reserve(o)
       o.chain.forEach((t, k) => { this.chainOwner[t] = o.id; this.chainPos[t] = k })
     }
-    this.staffWalkable = this.walkable.slice()
+    this.openTiles()
+  }
+
+  /** Spočítá, kudy se dá chodit. */
+  openTiles(): void {
+    this.laneAt.fill(0)
+    for (let t = 0; t < this.walkable.length; t++) this.walkable[t] = this.objectAt[t] === 0 && t % this.width !== this.wallX ? 1 : 0
+    for (const o of this.objects.values()) {
+      if (o.kind === 'underpass') this.walkable[o.tiles[0]] = 1
+      for (const t of o.lane) { this.laneAt[t] = o.id; this.walkable[t] = 0 }
+    }
+    this.staffWalkable.set(this.walkable)
     for (const o of this.objects.values()) if (o.kind === 'frame') this.staffWalkable[o.tiles[0]] = 1
   }
 

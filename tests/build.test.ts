@@ -13,8 +13,9 @@ describe('umístění', () => {
     const sim = new Sim()
     expect(place(sim, 'counter', 2, 2).ok).toBe(true)
     expect(place(sim, 'belt', 3, 2)).toEqual({ ok: false, error: 'occupied' })
-    expect(place(sim, 'gate', 18, 2)).toEqual({ ok: false, error: 'outOfMap' })
-    expect(place(sim, 'gate', 2, 5)).toEqual({ ok: false, error: 'wrongZone' })
+    expect(place(sim, 'xray', 9, 13)).toEqual({ ok: false, error: 'outOfMap' })
+    expect(place(sim, 'reclaim', 2, 5)).toEqual({ ok: false, error: 'wrongZone' })
+    for (const kind of ['gate', 'entrance', 'loader'] as Kind[]) expect(place(sim, kind, 12, 5)).toEqual({ ok: false, error: 'fixed' })
     expect(place(sim, 'counter', 12, 5)).toEqual({ ok: false, error: 'wrongZone' })
     expect(place(sim, 'belt', 10, 5)).toEqual({ ok: false, error: 'wrongZone' })
     expect(place(sim, 'xray', 8, 5)).toEqual({ ok: false, error: 'wrongZone' })
@@ -39,7 +40,7 @@ describe('umístění', () => {
     const ids = sim.build(basicLine)
     sim.step(1000)
     const before = sim.hash()
-    expect(sim.execute({ type: 'move', id: ids[1], x: 12, y: 1 }).ok).toBe(false)
+    expect(sim.execute({ type: 'move', id: ids[0], x: 12, y: 1 }).ok).toBe(false)
     expect(sim.hash()).toBe(before)
   })
 })
@@ -66,16 +67,16 @@ describe('chybějící cesta', () => {
   test('zazděná přepážka hlásí chybějící cestu', () => {
     const sim = new Sim()
     sim.build(basicLine)
-    for (let y = 0; y < 14; y++) if (y !== 9) place(sim, 'belt', 1, y, 1)
-    // Vstup ústí na [1, 9]. Zbývá jediné pole, ze kterého vede cesta doprava.
-    for (const y of [8, 9, 10]) place(sim, 'belt', 2, y, 1)
+    for (let y = 0; y < 14; y++) if (y !== 7) place(sim, 'belt', 1, y, 1)
+    // Vstup ústí na [1, 7]. Zbývá jediné pole, ze kterého vede cesta doprava.
+    for (const y of [6, 7, 8]) place(sim, 'belt', 2, y, 1)
     sim.step(200)
     expect(sim.problems().noPath).toBeGreaterThan(0)
   })
 })
 
 describe('bourání za provozu', () => {
-  test.each(basicLine.map(([kind, x, y], i) => [`${kind} [${x}, ${y}]`, i] as const))(
+  test.each(basicLine.map(([kind, x, y], i) => [`${kind} [${x}, ${y}]`, i] as const).filter(([name]) => !name.startsWith('gate')))(
     '%s: zbourání a nová stavba nikoho a nic neztratí', (_, i) => {
       for (const when of [500, 900, 1300, 1700]) {
         const sim = new Sim({ seed: when })

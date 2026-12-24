@@ -9,6 +9,8 @@ export const ENTRIES = 3
 /** Od kolikátého místa se smí do fronty vstoupit: hned u čela, od půlky, až na konci. */
 export function entryPos(o: GameObject, entry: number): number {
   const last = Math.max(0, o.chain.length - 1)
+  // Mezi pásky se jinudy než koncem nevejde.
+  if (o.lane.length > 0) return last
   return entry === 0 ? 0 : entry === 1 ? Math.ceil(last / 2) : last
 }
 
@@ -17,7 +19,7 @@ export function fieldOf(w: World, o: GameObject, entry = 0): Int32Array {
   const known = o.fields[entry]
   if (known && o.fieldVersions[entry] === w.version) return known
   const from = o.chain.length > 0 ? o.chain.slice(entryPos(o, entry)) : o.spots
-  const field = flood(w, from, w.walkable, known ?? null)
+  const field = flood(w, from, w.walkable, known ?? null, (t) => w.chainOwner[t] !== 0 || w.reserved[t] !== 0)
   o.fields[entry] = field
   o.fieldVersions[entry] = w.version
   return field
@@ -36,19 +38,34 @@ function staffStops(w: World, o: GameObject): number[] {
 
 export function staffFieldOf(w: World, o: GameObject): Int32Array {
   if (o.staffField && o.staffFieldVersion === w.version) return o.staffField
-  o.staffField = flood(w, staffStops(w, o), w.staffWalkable, o.staffField)
+  o.staffField = flood(w, staffStops(w, o), w.staffWalkable, o.staffField, () => false)
   o.staffFieldVersion = w.version
   return o.staffField
+}
+
+/**
+ * Cesta zaměstnance k objektu, od konce. Obchází jen místa, kde opravdu někdo stojí.
+ * Prázdnou frontou projde rovně.
+ */
+export function staffPath(w: World, o: GameObject, from: number, taken: (tile: number) => boolean): number[] {
+  const field = flood(w, staffStops(w, o), w.staffWalkable, null, taken)
+  const path: number[] = []
+  for (let t = from; field[t] > 0;) {
+    t = nextTile(w, field, t)
+    if (t < 0 || path.length > field.length) return []
+    path.push(t)
+  }
+  return path.reverse()
 }
 
 let near = new Int32Array(0)
 let far = new Int32Array(0)
 
 /**
- * Nejkratší cesty z polí `from`. Vstup na místo cizí fronty nebo obsluhy stojí navíc,
+ * Nejkratší cesty z polí `from`. Vstup na pole, které `toll` označí, stojí navíc,
  * takže se jím chodí, jen když jiná cesta není. Dvě fronty nahradí haldu, protože ceny jsou jen dvě.
  */
-function flood(w: World, from: number[], open: Uint8Array, reuse: Int32Array | null): Int32Array {
+function flood(w: World, from: number[], open: Uint8Array, reuse: Int32Array | null, toll: (tile: number) => boolean): Int32Array {
   const n = open.length
   const width = w.width
   const field = reuse ?? new Int32Array(n)
@@ -62,7 +79,7 @@ function flood(w: World, from: number[], open: Uint8Array, reuse: Int32Array | n
   // Ve frontě `far` je k poli i vzdálenost, protože ho mezitím mohla předběhnout kratší cesta.
   const spread = (t: number, d: number) => {
     if (!open[t] || field[t] >= 0) return
-    if (w.chainOwner[t] || w.reserved[t]) { if (ft < far.length - 1) { far[ft++] = t; far[ft++] = d + AVOID } }
+    if (toll(t)) { if (ft < far.length - 1) { far[ft++] = t; far[ft++] = d + AVOID } }
     else { field[t] = d; near[nt++] = t }
   }
   for (;;) {

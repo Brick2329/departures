@@ -3,11 +3,11 @@ import { gameData, type GameData } from '../data/game.ts'
 import { makeFields, type PoolDump } from './pool.ts'
 import { rebuild } from './world/build.ts'
 import { restoreOccupancy } from './people/move.ts'
-import { widenStations } from './world/upgrade.ts'
+import { moveToEdge, widenStations } from './world/upgrade.ts'
 import { CELL_KEYS, World, type Flight, type GameObject } from './state.ts'
 
 /** Zvyš s každou změnou formátu a přidej převod do `MIGRATIONS`. */
-export const SAVE_VERSION = 3
+export const SAVE_VERSION = 4
 
 /** Převod z verze (klíč) na následující. */
 const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
@@ -18,6 +18,15 @@ const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
   },
   // Verze 3: každé pole pojme jednoho člověka a fronty nepřehradí průchod. Rozmístí je `rebuild`.
   2: () => {},
+  // Verze 4: vstupy, gaty a nakládky stojí pevně na kraji a nic nestojí. Přesune je `moveToEdge`.
+  3: (s) => {
+    for (const o of s.objects) {
+      o.lane = []
+      if (o.porter) { o.porter.path = []; o.porter.detour = 0 }
+      if (['entrance', 'gate', 'loader'].includes(o.kind)) s.money = Number(s.money) + s.data.objects[o.kind].price
+    }
+    s.data = { ...gameData, map: s.data.map }
+  },
 }
 
 /** Čísla a příznaky, které se ukládají beze změny. */
@@ -81,8 +90,9 @@ export function deserialize(text: string): World {
   try {
     for (let v = file.version; v < SAVE_VERSION; v++) MIGRATIONS[v](file.world)
     const w = restore(file.world)
+    if (file.version < 4) moveToEdge(w)
     if (file.version < 2) widenStations(w)
-    else if (file.version < 3) rebuild(w)
+    else if (file.version < 4) rebuild(w)
     return w
   } catch {
     throw new SaveError('Uložená hra je poškozená.')
@@ -106,6 +116,7 @@ function restore(s: SavedWorld): World {
     if (!data.objects[o.kind] || o.tiles.some((t) => !(t >= 0 && t < width * height))) throw new Error('object')
     o.fields = []
     o.fieldVersions = []
+    o.lane ??= []
     w.objects.set(o.id, o)
     const list = w.byKind.get(o.kind)
     if (list) list.push(o)
@@ -116,7 +127,7 @@ function restore(s: SavedWorld): World {
   w.cellCount = s.cells.count
   w.cellOrder = s.cells.order
   w.cells = makeFields(CELL_KEYS, s.cells.count)
-  for (const k of CELL_KEYS) w.cells[k].set(s.cells.fields[k])
+  for (const k of CELL_KEYS) w.cells[k].set(s.cells.fields[k] ?? [])
   for (const f of s.flights) w.flights.set(f.id, f)
   w.stats = s.stats
   w.log = s.log

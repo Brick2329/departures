@@ -77,6 +77,8 @@ export interface Pose {
   work?: number
   /** Drží ruční detektor. 0 = u těla, 1 = zvednutý ke kontrolovanému. */
   wand?: number
+  /** Stojí v rámu s rozpaženýma rukama. */
+  spread?: boolean
 }
 
 /** Kolik pod dlaní leží spodek kufříku, podle tvaru. */
@@ -188,6 +190,15 @@ export function person(g: G, look: Look, a: Airline, pose: Pose): void {
     }
     g.strokeStyle = shade(top, dark ? 0.74 : 0.88)
     g.lineWidth = 3.8
+    if (pose.spread) {
+      // Ruce do stran, na obrazovce tedy šikmo podle toho, kudy vede rám.
+      const lean = (side < 0 ? 1 : -1) * (back ? -1 : 1) * 3.4
+      const [x, y] = [side * 14.5, -24 + lean]
+      g.beginPath(); g.moveTo(side * 5.4 * w, -24.6); g.lineTo(x, y); g.stroke()
+      g.fillStyle = look.skin
+      g.beginPath(); g.arc(x + side * 1.4, y + lean * 0.1, 1.8, 0, 7); g.fill()
+      return
+    }
     if (pose.wand !== undefined && side === near) {
       // Paže s plochým detektorem na rukojeti.
       const [x, y] = [side * 5.6 * w + 4 + pose.wand * 7, -15 - pose.wand * 6]

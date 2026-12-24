@@ -1,27 +1,31 @@
 /**
- * Vybavení čekárny u gatu. `s` je vzdálenost od stěny s nástupními dveřmi,
- * `v` roste od zadní stěny k otevřené straně, kudy lidé přicházejí. Jednotka je pole.
+ * Vybavení čekárny u gatu. `s` je vzdálenost od vnější stěny s dveřmi do tubusu, `v` roste podél ní.
+ * Lidé přicházejí z letiště od strany `s` = 3. Jednotka je pole.
  */
 export interface GateSpot {
   s: number
   v: number
-  /** Kam se člověk dívá: 1 = k otevřené straně, -1 = k zadní stěně. */
-  look: 1 | -1
+  /** Kam se člověk dívá: 1 = k vyšším `v`, -1 = k nižším, 0 = ke dveřím. */
+  look: 1 | -1 | 0
   sit: boolean
 }
 
-const SEAT_S = [1.5, 1.92, 2.34, 2.76, 3.18, 3.6]
-const SEAT_ROWS = [{ v: 0.4, look: 1 }, { v: 1.36, look: -1 }, { v: 1.78, look: 1 }] as const
+const SEAT_S = [1.28, 1.7, 2.12, 2.54, 2.96]
+/** Dvě dvojice řad, v každé sedí lidé proti sobě. */
+const SEAT_ROWS = [{ v: 0.36, look: 1 }, { v: 1.4, look: -1 }, { v: 2.6, look: 1 }, { v: 3.64, look: -1 }] as const
+/** Uličky mezi řadami a hlavní průchod uprostřed. */
+const LANES = [0.88, 3.12]
+const MIDDLE = 2
 
 export const GATE_SEATS: GateSpot[] = []
 // Lidé si sedají ob místo, teprve pak zaplní mezery.
-for (const start of [0, 1]) for (const row of [2, 0, 1]) for (let k = start; k < SEAT_S.length; k += 2) {
+for (const start of [0, 1]) for (const row of [2, 0, 3, 1]) for (let k = start; k < SEAT_S.length; k += 2) {
   GATE_SEATS.push({ s: SEAT_S[k], v: SEAT_ROWS[row].v, look: SEAT_ROWS[row].look, sit: true })
 }
 
 const STANDING: GateSpot[] = []
-for (const v of [2.72, 2.36]) for (let k = 0; k < 7; k++) STANDING.push({ s: 1.35 + k * 0.4, v, look: 1, sit: false })
-for (let k = 0; k < 6; k++) STANDING.push({ s: SEAT_S[k], v: 0.88, look: 1, sit: false })
+for (let k = 0; k < 5; k++) for (const v of [1.82, 2.18]) STANDING.push({ s: 1.2 + k * 0.42, v, look: 0, sit: false })
+for (let k = 0; k < 5; k++) for (const v of LANES) STANDING.push({ s: SEAT_S[k], v, look: 0, sit: false })
 
 /** Na koho nezbyla sedačka, stojí. Při velkém návalu se lidé namačkají mezi sebe. */
 export function gateSpot(n: number): GateSpot {
@@ -32,38 +36,41 @@ export function gateSpot(n: number): GateSpot {
   return squeeze === 0 ? spot : { ...spot, s: spot.s + squeeze * 0.13, v: spot.v + 0.1 }
 }
 
-/** Nástupní dveře ve stěně a pult vedle nich. */
-export const GATE_DOOR = { s: 0, v: 0.95 }
-export const GATE_DESK = { s: 0.78, v0: 1.65, v1: 2.45 }
-/** Volný průchod mezi pultem a sedačkami. Dovnitř a ven se chodí každý po své straně. */
-const AISLE = 1.12
-const LANE = 0.13
-const ROW = 0.88
+/** Dveře do tubusu ve vnější stěně a pult vedle nich. */
+export const GATE_DOOR = { s: 0, v: 2 }
+export const GATE_DESK = { s: 0.5, v0: 2.7, v1: 3.55 }
+/** Příčka před pultem, kterou se jde ke dveřím. */
+const CROSS = 0.86
 
 export type Path = [s: number, v: number][]
 
-/** Cesta od otevřené strany na místo, sedačky obchází. */
-export function pathIn(fromS: number, n: number): Path {
+/** Ulička, kterou se k místu dojde. */
+function laneOf(spot: GateSpot): number {
+  if (!spot.sit) return spot.v
+  return spot.v < MIDDLE ? LANES[0] : LANES[1]
+}
+
+/** Cesta z letiště na místo. Dovnitř se chodí zezadu, ven dopředu, takže se lidé nepotkávají. */
+export function pathIn(fromV: number, n: number): Path {
   const spot = gateSpot(n)
-  const path: Path = [[fromS, 3.5]]
-  if (spot.v > 2) path.push([spot.s, spot.v])
-  else if (spot.v > 1.6) path.push([spot.s, 2.3], [spot.s, spot.v])
-  else {
-    path.push([AISLE + LANE, 2.5], [AISLE + LANE, ROW + LANE])
-    // Na krajní sedačku rovnou, zatáčka na pár kroků by postavou škubla.
-    if (spot.s - AISLE > 0.5) path.push([spot.s, ROW + LANE])
-    path.push([spot.s, spot.v])
-  }
+  const lane = laneOf(spot)
+  const path: Path = [[3.5, fromV]]
+  // Na krajní sedačku se sedá rovnou od konce řady.
+  if (spot.sit && spot.s > 2.9) return [...path, [3.3, spot.v], [spot.s, spot.v]]
+  if (Math.abs(fromV - lane) > 0.05) path.push([3.2, lane])
+  if (spot.sit) path.push([spot.s, lane])
+  path.push([spot.s, spot.v])
   return path
 }
 
-/** Cesta z místa do nástupních dveří. */
+/** Cesta z místa do dveří. */
 export function pathOut(n: number): Path {
   const spot = gateSpot(n)
+  const lane = laneOf(spot)
   const path: Path = [[spot.s, spot.v]]
-  if (spot.v > 1.6) path.push([spot.s, Math.max(spot.v, 2.3)], [AISLE - LANE, 2.3])
-  else if (spot.s - AISLE > 0.5) path.push([spot.s, ROW - LANE])
-  path.push([AISLE - LANE, GATE_DOOR.v], [GATE_DOOR.s + 0.1, GATE_DOOR.v])
+  if (spot.sit) path.push([spot.s, lane])
+  if (Math.abs(lane - MIDDLE) > 0.3) path.push([CROSS, lane], [CROSS, MIDDLE])
+  path.push([GATE_DOOR.s, GATE_DOOR.v])
   return path
 }
 

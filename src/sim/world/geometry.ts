@@ -27,6 +27,12 @@ export function side(w: World, tile: number): number {
   return Math.sign((tile % w.width) - w.wallX)
 }
 
+/** Směr z pole na sousední pole. */
+export function direction(w: World, a: number, b: number): number {
+  const dx = (b % w.width) - (a % w.width)
+  return dx > 0 ? 0 : dx < 0 ? 2 : b > a ? 1 : 3
+}
+
 export function distance(w: World, a: number, b: number): number {
   return Math.abs((a % w.width) - (b % w.width)) +
     Math.abs(Math.floor(a / w.width) - Math.floor(b / w.width))
@@ -57,9 +63,9 @@ export function accessDir(rot: number, flip: boolean): number {
   return (rot + (flip ? 3 : 1)) % 4
 }
 
-/** Pole podél přístupové strany. Rám má jediné pole před sebou. */
+/** Pole podél přístupové strany. Rám má jediné pole před sebou, do gatu se chodí zezadu. */
 export function accessTiles(w: World, kind: Kind, tiles: number[], rot: number, flip: boolean): number[] {
-  const dir = kind === 'frame' ? (rot + 2) % 4 : accessDir(rot, flip)
+  const dir = kind === 'frame' || kind === 'gate' ? (rot + 2) % 4 : accessDir(rot, flip)
   const own = new Set(tiles)
   const out: number[] = []
   for (const t of kind === 'frame' ? tiles.slice(0, 1) : tiles) {

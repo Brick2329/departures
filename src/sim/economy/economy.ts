@@ -7,7 +7,7 @@ const OFFERS = 3
 /** Zůstatek a cena všech staveb dohromady. */
 export function netWorth(w: World): number {
   let sum = w.money
-  for (const o of w.objects.values()) sum += w.data.objects[o.kind].price
+  for (const o of w.objects.values()) sum += w.data.objects[o.kind].price + o.lane.length * w.data.lanePrice
   return sum
 }
 

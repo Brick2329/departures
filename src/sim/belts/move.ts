@@ -1,5 +1,5 @@
 import { Loc, record, toTicks, type World } from '../state.ts'
-import { DX, DY } from '../world/geometry.ts'
+import { direction } from '../world/geometry.ts'
 import { bitOf, branchMask, LOCAL } from './cells.ts'
 
 /** Doba průjezdu buňkou podle hodnoty `slow`: pás, rentgen, tunel, nakládka. */
@@ -112,11 +112,4 @@ function chooseBranch(w: World, cell: number, item: number): void {
     c.rr[cell] = (slot + 1) % 3
     return
   }
-}
-
-function direction(w: World, a: number, b: number): number {
-  const dx = (b % w.width) - (a % w.width)
-  const dy = Math.floor(b / w.width) - Math.floor(a / w.width)
-  for (let d = 0; d < 4; d++) if (DX[d] === dx && DY[d] === dy) return d
-  return 0
 }

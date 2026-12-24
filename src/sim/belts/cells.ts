@@ -1,13 +1,13 @@
 import { makeFields } from '../pool.ts'
 import { BAG_MASK, CELL_KEYS, Item, itemBit, Loc, TRAY_MASK, type GameObject, type World } from '../state.ts'
-import { accessDir, distance, step } from '../world/geometry.ts'
+import { accessDir, direction, distance, step } from '../world/geometry.ts'
 
 /** Místo vstupní buňky: věci vyložené přímo ve stanici. */
 export const LOCAL = -2
 
 export function cellsOf(o: GameObject): number {
   switch (o.kind) {
-    case 'belt': case 'merger': case 'splitter': return 1
+    case 'belt': case 'merger': case 'splitter': case 'underpass': return 1
     case 'crossing': return 2 // vodorovný a svislý pruh
     case 'xray': case 'deposit': case 'reclaim': case 'tunnel': case 'loader': return o.length
     case 'counter': return o.length + 1 // poslední je váha vedle pásu
@@ -32,6 +32,12 @@ function takes(o: GameObject): number {
 
 export function bitOf(w: World, box: number): number {
   return itemBit(w.boxes.f.kind[box], w.boxes.f.airline[box])
+}
+
+/** Odkud do pásu vjíždějí věci (směr jízdy), -1 = nic do něj nevede. */
+export function feedOf(w: World, o: GameObject): number {
+  const src = o.kind === 'belt' && o.cell >= 0 ? w.cells.in0[o.cell] : -1
+  return src < 0 ? -1 : direction(w, w.cells.tile[src], o.tiles[0])
 }
 
 /** Vede z poslední buňky stanice cesta, kterou tahle věc dojede k cíli? */
@@ -166,6 +172,8 @@ function link(w: World): void {
   for (const [cell, list] of wanting) {
     const best = list.find((p) => p.dir === c.dir[cell]) ?? list[0]
     connect(best.src, cell, best.slot)
+    // Pás, do kterého se vjíždí jen ze strany, je roh.
+    c.bend[cell] = best.dir === c.dir[cell] ? 0 : 1
   }
 }
 

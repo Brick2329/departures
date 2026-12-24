@@ -4,8 +4,7 @@ import type { Kind } from '../../data/objects.ts'
 import { trayStack } from './bags.ts'
 import { airlines } from '../../data/airlines.ts'
 import { GATE_DESK, GATE_DOOR, GATE_SEATS } from '../../data/gate.ts'
-import { doorAtStart } from '../../sim/world/gateroom.ts'
-import { C, face, HALF_H, HALF_W, Model, RISE, upright, type Decal, type G, type Point, type Post, type Side } from './iso.ts'
+import { C, face, HALF_H, HALF_W, Model, RISE, shade, upright, type Decal, type G, type Point, type Post, type Side } from './iso.ts'
 import { companySign, arrow, iconSign, mark, rr, type Icon } from './marks.ts'
 import { person, STAFF, type Pose } from './people.ts'
 
@@ -16,9 +15,10 @@ export interface Options {
   airline?: Airline
   /** Posun pásu v polích, roste s časem. */
   move?: number
-  /** Odkud do pásu vjíždí boční pás: po směru jízdy vpravo a vlevo. */
-  right?: boolean
-  left?: boolean
+  /** Roh pásu: z které strany se do něj vjíždí. 1 = vpravo po směru jízdy, -1 = vlevo, 0 = rovný. */
+  bend?: number
+  /** Podjezd: 1 = nad vjezdem je kryt, 2 = nad výjezdem, 3 = oba. Uprostřed delšího podjezdu není žádný. */
+  ends?: number
   /** Boxy u vratného bodu a prázdné boxy u vyzvednutí. */
   trays?: number
   filter?: Airline | null
@@ -34,16 +34,23 @@ export interface Options {
   bare?: boolean
 }
 
-/** Jedna šipka na pásu, hra je posouvá sama. */
-export function beltArrow(g: G, rot: number): void {
+/** Jedna šipka na pásu, hra je posouvá sama. `angle` je natočení v zatáčce. */
+export function beltArrow(g: G, rot: number, angle = 0): void {
   const m = new Model(-0.5, -0.5, 1, 1, rot)
   const o = m.at(0.5, 0.5, 0.26)
   const du = m.at(1.5, 0.5, 0.26)
   const dv = m.at(0.5, 1.5, 0.26)
   g.save()
   g.transform(du[0] - o[0], du[1] - o[1], dv[0] - o[0], dv[1] - o[1], o[0], o[1])
+  g.rotate(angle)
   arrow(g, 0, 0, 0, 0.2, C.arrow)
   g.restore()
+}
+
+/** Bod v zatáčce pásu a natočení šipky. `t` je podíl cesty 0–1, souřadnice jsou od středu pole. */
+export function bendPoint(bend: number, t: number): { u: number; v: number; angle: number } {
+  const a = (t * Math.PI) / 2
+  return { u: 0.5 - 0.5 * Math.cos(a), v: bend * (0.5 - 0.5 * Math.sin(a)), angle: -bend * (Math.PI / 2 - a) }
 }
 
 /** Pohyblivé šipky na pásu. */
@@ -67,6 +74,52 @@ function rollers(move: number): Decal {
 function lane(m: Model, u: number, len: number, top: Decal): void {
   m.box(u, 0.1, 0, len, 0.8, 0.2, C.metal)
   m.box(u, 0.16, 0.2, len, 0.68, 0.06, C.belt, { top })
+}
+
+const BEND_STEPS = 10
+
+/** Rohový kus: pás se zaoblí kolem vnitřního rohu pole, takže na oba sousedy plynule naváže. */
+function bendLane(m: Model, bend: number, move: number | null): void {
+  const point = (r: number, k: number, z: number): Point => {
+    const a = (k / BEND_STEPS) * (Math.PI / 2)
+    return m.at(1 - r * Math.cos(a), 0.5 + bend * (0.5 - r * Math.sin(a)), z)
+  }
+  /** Prstenec mezi poloměry. Kreslí se jen stěny přivrácené k divákovi a horní plocha. */
+  const ring = (r0: number, r1: number, z0: number, z1: number, color: string) => {
+    m.shape(0, 0, z0, 1, 1, z1 - z0, (g) => {
+      for (const [r, out] of [[r1, 1], [r0, -1]]) for (let k = 0; k < BEND_STEPS; k++) {
+        const a = ((k + 0.5) / BEND_STEPS) * (Math.PI / 2)
+        const [ox, oy] = m.map(0, 0)
+        const [nx, ny] = m.map(-Math.cos(a) * out, -bend * Math.sin(a) * out)
+        if (nx - ox + ny - oy <= 0) continue
+        face(g, [point(r, k, z1), point(r, k + 1, z1), point(r, k + 1, z0), point(r, k, z0)], shade(color, ny - oy > nx - ox ? 0.86 : 0.74))
+      }
+      // Čela tam, kde pás na nic nenavazuje.
+      for (const [k, side] of [[0, bend > 0 ? 'v+' : 'v-'], [BEND_STEPS, 'u+']] as const) {
+        const d = dirOf(m, side)
+        if (d < 2) face(g, [point(r0, k, z1), point(r1, k, z1), point(r1, k, z0), point(r0, k, z0)], shade(color, d === 1 ? 0.86 : 0.74))
+      }
+      const top: Point[] = []
+      for (let k = 0; k <= BEND_STEPS; k++) top.push(point(r1, k, z1))
+      for (let k = BEND_STEPS; k >= 0; k--) top.push(point(r0, k, z1))
+      face(g, top, color)
+      if (move === null || z0 === 0) return
+      for (const t of [move % 0.5, (move % 0.5) + 0.5]) {
+        const p = bendPoint(bend, t)
+        const [u, v] = [0.5 + p.u, 0.5 + p.v]
+        const o = m.at(u, v, z1)
+        const du = m.at(u + 1, v, z1)
+        const dv = m.at(u, v + 1, z1)
+        g.save()
+        g.transform(du[0] - o[0], du[1] - o[1], dv[0] - o[0], dv[1] - o[1], o[0], o[1])
+        g.rotate(p.angle)
+        arrow(g, 0, 0, 0, 0.2, C.arrow)
+        g.restore()
+      }
+    })
+  }
+  ring(0.1, 0.9, 0, 0.2, C.metal)
+  ring(0.16, 0.84, 0.2, 0.26, C.belt)
 }
 
 function stub(m: Model, side: 'left' | 'right'): void {
@@ -93,9 +146,12 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
 
   switch (kind) {
     case 'belt':
-      lane(m, 0, 1, flow)
-      if (o.left) stub(m, 'left')
-      if (o.right) stub(m, 'right')
+      if (o.bend) bendLane(m, o.bend, o.bare ? null : move)
+      else lane(m, 0, 1, flow)
+      break
+
+    case 'underpass':
+      underpass(m, o.ends ?? 3)
       break
 
     case 'merger':
@@ -212,16 +268,7 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       break
 
     case 'loader':
-      lane(m, 0, 1, flow)
-      m.box(1.04, 0.1, 0.1, 0.92, 0.8, 0.1, C.metal)
-      m.box(1.04, 0.1, 0.2, 0.92, 0.06, 0.3, C.light)
-      m.box(1.9, 0.16, 0.2, 0.06, 0.68, 0.3, C.light, { 'u+': (g, w, h) => brandBand(g, w, h, a) })
-      m.box(1.04, 0.84, 0.2, 0.92, 0.06, 0.3, C.light, { 'v+': (g, w, h) => brandBand(g, w, h, a) })
-      for (const u of [1.16, 1.68]) for (const v of [0.06, 0.88]) m.box(u, v, 0, 0.16, 0.06, 0.16, C.ink)
-      if (a) {
-        staff(m, o, 'loader', 0.5, 0.0, 0, 0.12, 1.35, { dir: dirOf(m, 'v+') })
-        m.sprite(1.94, 0.04, 0, 0.08, 1.4, (g) => companySign(g, a, 40, 15))
-      }
+      loadingDock(m, o, flow)
       break
 
     case 'gate':
@@ -453,58 +500,145 @@ function revolvingDoor(m: Model, move: number): void {
   })
 }
 
-/** Čekárna: místnost otevřená na straně, odkud lidé přicházejí, se sedačkami, pultem a nástupními dveřmi. */
+/** Pás zajede pod podlahu a za podjezdem zase vyjede, lidé přejdou po krytu. */
+function underpass(m: Model, ends: number): void {
+  m.box(0, 0.06, 0, 1, 0.88, 0.02, C.metal)
+  m.box(ends & 1 ? 0.2 : 0, 0.1, 0.02, 1 - (ends & 1 ? 0.2 : 0) - (ends & 2 ? 0.2 : 0), 0.8, 0.02, C.light, {
+    top: (g, w, h) => {
+      g.fillStyle = '#BCC4CB'
+      for (let x = 0.04; x < w - 0.04; x += 0.11) g.fillRect(x, 0.05, 0.045, h - 0.1)
+      arrow(g, w / 2, h / 2, 0, 0.17, C.dark)
+    },
+  })
+  const hood = (u: number, inner: Side) => {
+    m.box(u, 0.1, 0.02, 0.2, 0.8, 0.18, C.metal, { [inner]: (g: G, w: number, h: number) => rr(g, 0.06, 0.03, w - 0.12, h - 0.03, 0, C.ink) })
+    m.box(u, 0.16, 0.2, 0.2, 0.68, 0.06, C.belt)
+  }
+  if (ends & 1) hood(0, 'u+')
+  if (ends & 2) hood(0.8, 'u-')
+}
+
+/** Nákladový otvor ve vnější stěně: pás projede dvířky ven k vozíku pro letadlo. */
+function loadingDock(m: Model, o: Options, flow: Decal): void {
+  const a = o.airline
+  m.box(0, 0, 0, 1, 1, 0.03, '#D0D6DA')
+  lane(m, 0, 1, flow)
+  for (const v of [0, 0.88]) m.box(0.78, v, 0.03, 0.22, 0.12, 0.9, C.metal)
+  // Gumové pásky v otvoru, zevnitř tma.
+  m.box(0.8, 0.12, 0.26, 0.05, 0.76, 0.6, C.ink)
+  for (const p of m.prims.slice(-1)) p.shift = -0.6
+  m.box(0.94, 0.12, 0.27, 0.05, 0.76, 0.66, C.dark, { 'u+': (g, w, h) => { for (let x = 0.03; x < w - 0.05; x += 0.12) rr(g, x, 0.04, 0.09, h - 0.08, 0.01, '#4A5565') } })
+  m.box(0.76, -0.02, 0.93, 0.26, 1.04, 0.22, a?.color ?? C.dark, a ? { 'u+': (g, w, h, dir) => upright(g, w / 2, h / 2, dir, () => mark(g, a.logo, 0, 0, 3)) } : {})
+  m.sprite(0.88, 0.5, 1.15, 0.1, 0.5, (g) => iconSign(g, 'suitcase', 8))
+  // Rampa a vozík už stojí venku.
+  m.box(1.02, 0.18, 0, 0.3, 0.64, 0.18, C.metal)
+  m.box(1.02, 0.22, 0.18, 0.3, 0.56, 0.04, C.belt)
+  for (const u of [1.5, 2.12]) for (const v of [0.08, 0.86]) m.box(u, v, 0, 0.16, 0.06, 0.16, C.ink)
+  m.box(1.4, 0.1, 0.1, 1, 0.8, 0.1, C.metal)
+  m.box(1.4, 0.1, 0.2, 1, 0.06, 0.3, C.light)
+  m.box(2.34, 0.16, 0.2, 0.06, 0.68, 0.3, C.light, { 'u+': (g, w, h) => brandBand(g, w, h, a) })
+  m.box(1.4, 0.84, 0.2, 1, 0.06, 0.3, C.light, { 'v+': (g, w, h) => brandBand(g, w, h, a) })
+  if (a) staff(m, o, 'loader', 1.36, 1.12, 0, 0.12, 1.35, { dir: dirOf(m, 'v-') })
+}
+
+/** Kolik polí za okraj letiště sahá tubus. */
+export const JETWAY = 5
+
+/**
+ * Čekárna na kraji letiště. Lidé přicházejí zevnitř, pult a dveře jsou u vnější stěny
+ * a za nimi vede tubus k letadlu. Dokud gate nikomu nepatří, je prázdný.
+ */
 function gate(m: Model, o: Options): void {
   const a = o.airline
-  const L = 4
-  const W = 3
-  const start = doorAtStart(m.rot)
-  /** Těleso ve vzdálenosti `s` od stěny s dveřmi. */
+  const { length: L, width: W } = gameData.objects.gate
+  /** Těleso ve vzdálenosti `s` od vnější stěny. */
   const box = (s: number, v: number, z: number, l: number, w: number, h: number, color: string, d: Partial<Record<Side, Decal>> = {}) =>
-    m.box(start ? s : L - s - l, v, z, l, w, h, color, d)
-  const at = (s: number) => (start ? s : L - s)
-  const inward: Side = start ? 'u+' : 'u-'
-  const outward: Side = start ? 'u-' : 'u+'
+    m.box(L - s - l, v, z, l, w, h, color, d)
 
   m.box(0, 0, 0, L, W, 0.03, '#D0D6DA', {
     top: (g, w, h) => {
-      rr(g, start ? 1.24 : 0.14, 0.14, w - 1.38, 1.98, 0.06, '#BFC8CF')
-      if (a) { g.fillStyle = a.color; g.fillRect(0, h - 0.12, w, 0.12) }
+      if (a) {
+        for (const v of [0.12, 2.36]) rr(g, 0.1, v, w - 1.3, 1.52, 0.06, '#BFC8CF')
+        g.fillStyle = a.color
+        g.fillRect(0, 0.08, 0.12, h - 0.16)
+        return
+      }
+      // Volný gate zve ke kliknutí.
+      g.strokeStyle = '#A9B1B9'
+      g.lineWidth = 0.05
+      g.setLineDash([0.2, 0.14])
+      g.strokeRect(0.25, 0.3, w - 0.6, h - 0.6)
+      g.setLineDash([])
+      rr(g, w / 2 - 0.5, h / 2 - 0.07, 0.9, 0.14, 0.03, '#98A1AB')
+      rr(g, w / 2 - 0.12, h / 2 - 0.45, 0.14, 0.9, 0.03, '#98A1AB')
     },
   })
-  // Stěny dál od hráče jsou vyšší, bližší jen naznačí nízký sokl.
-  const wall = (side: Side) => (dirOf(m, side as 'u+') > 1 ? 0.72 : 0.16)
   const T = 0.08
-  m.box(0, 0, 0.03, L, T, wall('v-'), C.wall)
-  box(L - T, T, 0.03, T, W - T, wall(inward), C.wall)
-  box(0, T, 0.03, T, 0.42, wall(outward), C.wall)
-  box(0, 1.4, 0.03, T, W - 1.4, wall(outward), C.wall)
+  const door = GATE_DOOR.v
+  // Stěny jsou jen nízké, aby nezakryly pás kufrů a lidi.
+  m.box(0.7, 0, 0.03, L - 0.7, T, 0.34, C.wall)
+  m.box(0.7, W - T, 0.03, L - 0.7, T, 0.16, C.wall)
+  box(0, T, 0.03, T, door - 0.5 - T, 0.16, C.wall)
+  box(0, door + 0.5, 0.03, T, W - T - door - 0.5, 0.16, C.wall)
   // Nástupní dveře.
-  const { v: dv } = GATE_DOOR
-  for (const v of [dv - 0.46, dv + 0.37]) box(0, v, 0.03, 0.14, 0.09, 1.36, C.dark)
-  box(0.02, dv - 0.37, 0.03, 0.05, 0.74, 1.36, '#A9CBD6', {
-    [inward]: (g: G, w: number, h: number) => { rr(g, w / 2 - 0.015, 0, 0.03, h, 0, C.dark); rr(g, 0.08, h * 0.12, w / 2 - 0.16, h * 0.8, 0.02, '#C6DEE5'); rr(g, w / 2 + 0.08, h * 0.12, w / 2 - 0.16, h * 0.8, 0.02, '#C6DEE5') },
-  })
-  box(0, dv - 0.5, 1.39, 0.18, 1, 0.26, a?.color ?? C.dark)
-  if (!a) return
-  m.sprite(at(0.09), dv, 1.65, 0.1, 0.8, (g) => {
-    rr(g, -15, -15, 30, 15, 2.5, C.ink)
-    rr(g, -13, -13, 11, 11, 2, a.color)
-    mark(g, a.logo, -7.5, -7.5, 3.6)
+  for (const v of [door - 0.5, door + 0.4]) box(-0.04, v, 0.03, 0.16, 0.1, 1.36, C.dark)
+  box(-0.06, door - 0.54, 1.39, 0.2, 1.08, 0.26, a?.color ?? C.metal)
+  m.sprite(L - 0.04, door, 1.65, 0.1, 0.8, (g) => {
+    const wide = a ? 15 : 8
+    rr(g, -wide, -15, wide * 2, 15, 2.5, C.ink)
+    if (a) { rr(g, -13, -13, 11, 11, 2, a.color); mark(g, a.logo, -7.5, -7.5, 3.6) }
     if (!o.number) return
     g.fillStyle = '#fff'
     g.font = '600 11px "Space Grotesk Variable", sans-serif'
     g.textAlign = 'center'; g.textBaseline = 'middle'
-    g.fillText(String(o.number), 6.5, -7)
+    g.fillText(String(o.number), a ? 6.5 : 0, -7)
   })
-  // Pult obsluhy vedle dveří.
+  jetway(m, L, door, a)
+  if (!a) return
+  // Pult obsluhy vedle dveří, obsluha stojí zády k letadlu.
   const { s: ds, v0, v1 } = GATE_DESK
-  staff(m, o, 'agent', at(0.42), (v0 + v1) / 2, 0.03, 0.12, 1.35, { dir: dirOf(m, inward as 'u+'), work: o.work })
-  box(ds - 0.12, v0, 0.03, 0.2, v1 - v0, 0.56, C.light, { [inward]: (g: G, w: number, h: number, dir: number) => brandFront(g, w, h, dir, a) })
-  box(ds - 0.16, v0 - 0.04, 0.59, 0.28, v1 - v0 + 0.08, 0.05, C.pale)
-  box(ds - 0.08, v0 + 0.1, 0.64, 0.05, 0.22, 0.18, C.dark)
-  for (const seat of GATE_SEATS) chair(m, at(seat.s), seat.v, seat.look > 0 ? 'v+' : 'v-', '#5F6B7A')
+  staff(m, o, 'agent', L - 0.24, (v0 + v1) / 2, 0.03, 0.12, 1.35, { dir: dirOf(m, 'u-'), work: o.work })
+  box(ds, v0, 0.03, 0.2, v1 - v0, 0.56, C.light, { 'v+': (g, w, h) => brandBand(g, w, h, a) })
+  box(ds - 0.04, v0 - 0.04, 0.59, 0.28, v1 - v0 + 0.08, 0.05, C.pale, {
+    top: (g, _, h) => { g.fillStyle = a.color; g.fillRect(0.03, 0.06, 0.06, h - 0.12) },
+  })
+  box(ds + 0.02, v0 + 0.1, 0.64, 0.05, 0.22, 0.18, C.dark)
+  for (const seat of GATE_SEATS) chair(m, L - seat.s, seat.v, seat.look > 0 ? 'v+' : 'v-', '#5F6B7A')
 }
+
+/** Nástupní tubus: dva teleskopické díly s okny a kabina, která dosedá na letadlo. */
+function jetway(m: Model, from: number, v: number, a?: Airline): void {
+  const windows = (count: number): Decal => (g, w, h) => {
+    const step = w / count
+    for (let k = 0; k < count; k++) rr(g, k * step + step * 0.14, h * 0.2, step * 0.72, h * 0.32, 0.03, '#A9CBD6')
+    if (a) { g.fillStyle = a.color; g.fillRect(0, h * 0.68, w, h * 0.13) }
+  }
+  const part = (u: number, l: number, half: number, z: number, top: number, count: number) => {
+    m.box(u, v - half, z, l, half * 2, top - z, C.light, { 'v+': windows(count) })
+    m.box(u, v - half - 0.03, top, l, half * 2 + 0.06, 0.05, C.pale)
+  }
+  part(from + 0.02, 2.1, 0.5, 0.16, 1.16, 4)
+  part(from + 2.12, 1.7, 0.58, 0.1, 1.24, 3)
+  // Podvozek pod druhým dílem.
+  for (const w of [v - 0.42, v + 0.3]) m.box(from + 3, w, 0, 0.3, 0.12, 0.1, C.ink)
+  m.box(from + 3.82, v - 0.7, 0.06, JETWAY - 4.1, 1.4, 1.24, C.object, {
+    'v+': (g, w, h) => rr(g, 0.12, h * 0.18, w - 0.24, h * 0.34, 0.03, '#A9CBD6'),
+    'u+': (g, w, h) => { rr(g, 0.1, 0.1, w - 0.2, h - 0.1, 0.04, C.dark); rr(g, 0.26, 0.24, w - 0.52, h - 0.24, 0.03, '#5B6675') },
+  })
+  m.box(from + 3.78, v - 0.74, 1.3, JETWAY - 4.02, 1.48, 0.06, a?.color ?? C.metal)
+}
+
+/** Jeden díl pásek kolem fronty: sloupek v rohu pole, nebo páska podél hrany ve směru x či y. */
+export function barrierModel(part: 'post' | 'x' | 'y'): Model {
+  const m = new Model(0, 0, 1, 1)
+  if (part === 'post') {
+    m.box(-0.07, -0.07, 0, 0.14, 0.14, 0.03, C.dark)
+    m.box(-0.025, -0.025, 0.03, 0.05, 0.05, 0.55, C.dark)
+  } else if (part === 'x') m.box(0.03, -0.012, 0.44, 0.94, 0.024, 0.08, TAPE)
+  else m.box(-0.012, 0.03, 0.44, 0.024, 0.94, 0.08, TAPE)
+  return m
+}
+const TAPE = '#3F6F8F'
 
 /** Jedno pole bezpečnostní stěny, vede ve směru y. Je nízká, aby nezakryla dění za sebou. */
 export function wallModel(x: number, y: number): Model {

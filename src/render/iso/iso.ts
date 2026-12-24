@@ -166,6 +166,12 @@ export class Model {
     })
   }
 
+  /** Těleso vlastního tvaru. Na rozdíl od `free` se řadí i řeže jako kvádr daných rozměrů. */
+  shape(u: number, v: number, z: number, l: number, w: number, h: number, draw: (g: G) => void): this {
+    this.prims.push({ ...this.bounds(u, v, l, w), z0: z, z1: z + h, draw })
+    return this
+  }
+
   /**
    * Spojí díly do jednoho celku, který se řadí podle prvního z nich. Pohyblivá věc jinak při přejezdu
    * mezi poli patří každým dílem jinam a šedý rám dalšího pásu by se nakreslil přes ni.

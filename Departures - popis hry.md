@@ -44,6 +44,7 @@ Letadlo odletí, když jsou na palubě všichni cestující i všechny jejich od
 
 - Fronty a pásy mají omezenou kapacitu. Plný úsek zastaví vše před sebou.
 - Pásy mají směr, napojují se na sebe, na rentgen a dají se větvit a slučovat.
+- V rohu se pás sám zaoblí a na oba sousedy plynule naváže.
 - Zavazadlo je vázané na konkrétního cestujícího. Cizí si nikdo nevezme.
 - Zbourání nebo přesun objektu nikdy nic neztratí. Lidé a věci se vrátí do nejbližší fronty.
 - Chybí-li cestující cesta k cíli, hra to viditelně označí.
@@ -54,10 +55,11 @@ Letadlo odletí, když jsou na palubě všichni cestující i všechny jejich od
 - **Rozdělovač** dělí 1 pás na 2–3, například z jednoho rentgenu do dvou vyzvedávacích zón. Ve výchozím režimu posílá věci do volné větve a jejich majitel jde za nimi.
 - **Filtr** na rozdělovači třídí podle barvy a loga společnosti nebo podle výsledku kontroly. Ostatní jde druhou větví.
 - **Křížení** (most nebo tunel) vede jeden pás přes druhý bez propojení.
+- **Podjezd** vede pás pod podlahou, takže přes něj přejdou lidé.
 
 ### Odbavená zavazadla
 
-Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou po vlastních pásech na **nakládku** u gatu. Kufr má barvu své společnosti a hráč kufry slučuje a třídí filtrem podle barvy. Gate patří vždy jedné společnosti, takže barva určuje i cílovou nakládku. Bez všech kufrů letadlo neodletí.
+Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou po vlastních pásech na **nakládku**, otvor ve vnější stěně vedle gatu. Nakládka se nestaví, patří ke gatu a převezme jeho společnost. Kufr má barvu své společnosti a hráč kufry slučuje a třídí filtrem podle barvy. Gate patří vždy jedné společnosti, takže barva určuje i cílovou nakládku. Bez všech kufrů letadlo neodletí.
 
 ## Objekty, boxy a zaměstnanci
 
@@ -70,7 +72,7 @@ Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou 
 | Odkládací zóna | vyložení věcí do boxů | ne | 10 s | více míst |
 | Pás | dopravuje boxy a zavazadla | ne | 1 pole/s | rychlost |
 | Rentgen | kontroluje věci | 1 | 6 s na kus | rychlost, méně falešných poplachů |
-| Magnetický rám | kontroluje osoby | 1 | 2 s | méně pípnutí |
+| Magnetický rám | kontroluje osoby, každý se v něm zastaví s rozpaženýma rukama | 1 | 3,5 s | méně pípnutí |
 | Ruční prohlídka | osoby po pípnutí | 1 | 12 s | rychlost |
 | Dodatečná kontrola | podezřelá zavazadla | 1 | 15 s | rychlost |
 | Vyzvedávací zóna | sbalení věcí | ne | 8 s | více míst |
@@ -175,6 +177,14 @@ Plochá izometrie bez přechodů a stínů. Šedé je letiště, výrazná barva
 
 Letiště dělí pevná bezpečnostní stěna. Před ní je vstup a check-in, za ní obchody a gaty. Lidé projdou jen magnetickým rámem, příruční věci jen rentgenem a odbavené kufry jen tunelem pro zavazadla. Hráč tyto průchody umísťuje do stěny. S novou parcelou se stěna prodlouží sama.
 
+### Vstupy a gaty
+
+- Vstupy stojí od začátku na kraji vlevo nahoře, gaty s nakládkou na kraji vpravo dole. Nekupují se, nepřesouvají ani nebourají.
+- Při rozšíření se posunou na nový kraj. Pás kufrů vedoucí k nakládce se protáhne za nimi.
+- Na začátku je jeden vstup a dva gaty. Každá parcela do stran (vlevo dole nebo vpravo nahoře) přidá jeden vstup a jeden gate.
+- Gate je na začátku prázdný. Hráč na něj klikne a vybere společnost, pro kterou ho vyhradí. Volný gate nestojí mzdu.
+- Pult a dveře gatu jsou u vnější stěny a za okrajem letiště vede tubus k letadlu.
+
 ### Rozměry objektů
 
 Objekty lze otáčet. Pás vstupuje na jedné kratší straně a vystupuje na protější, lidé přistupují z delší strany.
@@ -183,8 +193,8 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 
 | Objekt | Pole |
 | --- | --- |
-| Pás, spojka, rozdělovač, křížení, vstup, vratný bod | 1×1 |
-| Odkládací a vyzvedávací zóna, nakládka, tunel, rám s pracovníkem | 1×2 |
+| Pás, spojka, rozdělovač, křížení, podjezd, vstup, vratný bod, nakládka | 1×1 |
+| Odkládací a vyzvedávací zóna, tunel, rám s pracovníkem | 1×2 |
 | Přepážka s váhou, obchod | 2×2 |
 | Rentgen s pracovištěm obsluhy | 2×3 |
 | Gate | 3×4 |
@@ -193,7 +203,7 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 
 - Plocha se stěnou uprostřed. Výchozí odhad 20×14 polí se bude ladit za běhu.
 - Peníze na jednu základní linku a přibližně 20 % rezervy.
-- Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod, tunel, nakládka a gate.
+- Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod, tunel a podjezd.
 - První kontrakt: regionální lety Vltavia Air.
 - Spojky, rozdělovače a filtr se odemknou s druhou společností.
 
@@ -202,6 +212,8 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 - Cestující si vybere vhodnou stanici s nejkratším odhadem chůze a čekání a frontu už nemění.
 - Každé pole pojme jednoho cestujícího. Lidé neprocházejí skrz sebe ani cizí frontou, obcházejí je.
 - Fronta zabírá skutečné místo a nikdy nepřehradí průchod. Kde na ni místo není, zůstane krátká a lidé čekají o stanici dřív.
+- Frontu u přepážky, odkládání a rámu může hráč vytvarovat páskami, třeba do písmene S. Vchází se do ní koncem a mezi páskami nikdo neprochází.
+- Zaměstnanci frontou projdou a obejdou jen toho, kdo opravdu stojí v cestě.
 - Když se dva potkají v úzké chodbě, vyhnou se každý ke své pravé straně.
 - Nástup začne, až je v čekárně 60 % letu.
 - Cestující jednoho letu přicházejí rovnoměrně během 60 s.

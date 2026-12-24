@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { GATE_SEATS, gateSpot, pathIn, pathOut } from '../src/data/gate.ts'
+import { GATE_DOOR, GATE_SEATS, gateSpot, pathIn, pathOut } from '../src/data/gate.ts'
 import { makeContract } from '../src/data/contracts.ts'
 import { basicLine } from '../src/data/layouts.ts'
 import { Sim } from '../src/sim/sim.ts'
@@ -13,7 +13,7 @@ test('cestující si v čekárně sednou každý na své místo a nástup začne
   sim.build(basicLine)
   const w = sim.world
   const p = w.people.f
-  const gate = w.ofKind('gate')[0]
+  const gate = w.ofKind('gate').find((o) => o.airline >= 0)!
   let seated = 0
   runUntil(sim, () => {
     const waiting = gate.queue.filter((i) => p.to[i] === p.tile[i])
@@ -47,24 +47,23 @@ test('pohyb v čekárně je plynulý, nikdo neskáče', () => {
   expect(audit(sim)).toEqual([])
 })
 
-test('souřadnice čekárny sedí ve všech otočeních', () => {
+test('souřadnice čekárny sedí u každého gatu a dveře vedou ven z letiště', () => {
   const sim = new Sim()
-  const r = sim.execute({ type: 'place', kind: 'gate', x: 13, y: 4 })
-  if (!r.ok) throw new Error(r.error)
-  const o = sim.world.objects.get(r.id)!
-  for (const flip of [false, true]) for (let rot = 0; rot < 4; rot++) {
-    expect(sim.execute({ type: 'move', id: r.id, x: 13, y: 4, rot, flip }).ok).toBe(true)
+  expect(sim.world.ofKind('gate')).toHaveLength(2)
+  for (const o of sim.world.ofKind('gate')) {
+    expect(gateToMap(o, GATE_DOOR.s, GATE_DOOR.v)[0]).toBe(sim.world.width)
     for (const t of o.tiles) {
       const [s, v] = gateLocal(sim.world, o, t)
       const [x, y] = gateToMap(o, s, v)
       expect([Math.floor(x), Math.floor(y)]).toEqual([t % 20, Math.floor(t / 20)])
     }
-    for (const t of o.spots) expect(gateLocal(sim.world, o, t)[1]).toBe(3.5)
+    expect(o.spots).toHaveLength(4)
+    for (const t of o.spots) expect(gateLocal(sim.world, o, t)[0]).toBe(3.5)
   }
 })
 
 test('sedaček je dost pro malý let a cesty končí na místě a ve dveřích', () => {
-  expect(GATE_SEATS.length).toBe(18)
+  expect(GATE_SEATS.length).toBe(20)
   for (let n = 0; n < 90; n++) {
     const spot = gateSpot(n)
     expect(pathIn(2.5, n).at(-1)).toEqual([spot.s, spot.v])
@@ -72,13 +71,14 @@ test('sedaček je dost pro malý let a cesty končí na místě a ve dveřích',
   }
 })
 
-test('zbouraný gate během nástupu nikoho neztratí', () => {
+test('gate odebraný společnosti během nástupu nikoho neztratí', () => {
   const sim = new Sim({ seed: 5 })
   const ids = sim.build(basicLine)
   const w = sim.world
   runUntil(sim, () => [...Array(w.people.hi).keys()].some((i) => w.people.f.alive[i] && w.people.f.state[i] === State.BOARD), 20_000)
   const at = basicLine.findIndex(([k]) => k === 'gate')
-  sim.execute({ type: 'remove', id: ids[at] })
+  expect(sim.execute({ type: 'remove', id: ids[at] })).toEqual({ ok: false, error: 'fixed' })
+  expect(sim.execute({ type: 'assign', id: ids[at], airline: -1 }).ok).toBe(true)
   expect(audit(sim)).toEqual([])
   sim.build([basicLine[at]])
   runUntil(sim, () => w.stats.departed === 1, 20_000)

@@ -35,13 +35,13 @@ test('nosič vozí nejvýš 5 boxů a prochází rámem oběma směry', () => {
   const sim = new Sim()
   const ids = sim.build(basicLine)
   const w = sim.world
-  const porter = () => w.objects.get(ids[2])!.porter!
+  const porter = () => w.objects.get(ids[1])!.porter!
   const sides = new Set<string>()
   let most = 0
   for (let n = 0; n < 12_000; n++) {
     sim.step()
     const x = porter().tile % w.width
-    if (x === w.wallX) expect(porter().tile).toBe(w.objects.get(ids[9])!.tiles[0])
+    if (x === w.wallX) expect(porter().tile).toBe(w.objects.get(ids[8])!.tiles[0])
     else sides.add(`${x > w.wallX ? 'uvnitř' : 'venku'} ${porter().load > 0 ? 'plný' : 'prázdný'}`)
     most = Math.max(most, porter().load)
   }
@@ -56,7 +56,7 @@ test('hromada prázdných boxů u vyzvednutí zastaví pás', () => {
   const w = sim.world
   const zone = w.objects.get(basicLine.flatMap(([k], i) => (k === 'reclaim' ? [ids[i]] : []))[0])!
   // Nosič na cestu nikdy nevyrazí.
-  for (let n = 0; n < 12_000; n++) { w.objects.get(ids[2])!.porter!.timer = 100; sim.step() }
+  for (let n = 0; n < 12_000; n++) { w.objects.get(ids[1])!.porter!.timer = 100; sim.step() }
   expect(zone.trays).toBeGreaterThanOrEqual(w.data.reclaimLimit)
   expect(w.cells.item[zone.cell + 1]).toBeGreaterThanOrEqual(0)
   const before = w.stats.boarded
@@ -67,12 +67,12 @@ test('hromada prázdných boxů u vyzvednutí zastaví pás', () => {
 test('odkládání bez vratného bodu v dosahu nefunguje a hlásí proč', () => {
   const sim = new Sim()
   const ids = sim.build(basicLine)
-  sim.execute({ type: 'move', id: ids[2], x: 0, y: 0 })
-  expect(sim.world.objects.get(ids[2])!.issue).toBe('deposit')
+  sim.execute({ type: 'move', id: ids[1], x: 0, y: 0 })
+  expect(sim.world.objects.get(ids[1])!.issue).toBe('deposit')
   sim.step(600)
   expect(sim.problems().noReturns).toBeGreaterThan(0)
-  expect(sim.world.objects.get(ids[3])!.issue).toBe('returns')
-  sim.execute({ type: 'move', id: ids[2], x: 4, y: 4 })
+  expect(sim.world.objects.get(ids[2])!.issue).toBe('returns')
+  sim.execute({ type: 'move', id: ids[1], x: 4, y: 4 })
   runUntil(sim, () => sim.world.stats.departed === 1, 20_000)
   expect(audit(sim)).toEqual([])
 })
@@ -102,7 +102,7 @@ test('mzdy se platí na konci dne za všechny zaměstnance', () => {
   expect(w.wagesPaid).toBe(day)
   // Půl dne práce se zaplatí i po zbourání.
   sim.step(6000)
-  sim.execute({ type: 'remove', id: ids[1] })
+  sim.execute({ type: 'remove', id: ids[0] })
   sim.step(6000)
   expect(w.wagesPaid).toBe(day * 2 - 450)
 })

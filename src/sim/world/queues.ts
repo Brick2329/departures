@@ -1,17 +1,29 @@
 import type { GameObject, World } from '../state.ts'
-import { accessDir, accessTiles, distance, inMap, side, step } from './geometry.ts'
+import type { Kind } from '../../data/objects.ts'
+import { accessDir, accessTiles, inMap, side, step } from './geometry.ts'
 
-/** Gate, ke kterému nakládka patří: nejbližší v dosahu. */
+/** Gate, ke kterému nakládka patří: stojí hned vedle ní. */
 function gateOf(w: World, loader: GameObject): GameObject | null {
-  let best: GameObject | null = null
-  let bestGap = w.data.loaderRange + 1
-  for (const g of w.ofKind('gate')) {
-    for (const a of g.tiles) for (const b of loader.tiles) {
-      const d = distance(w, a, b)
-      if (d < bestGap) { best = g; bestGap = d }
-    }
+  for (const d of [1, 3]) {
+    const n = step(w, loader.tiles[0], d)
+    const o = n < 0 ? undefined : w.objects.get(w.objectAt[n])
+    if (o?.kind === 'gate') return o
   }
-  return best
+  return null
+}
+
+/** Jde frontu téhle stanice vyznačit páskami? */
+export function hasLane(w: World, kind: Kind): boolean {
+  const def = w.data.objects[kind]
+  return def.slots > 0 && def.queue > 0 && kind !== 'reclaim'
+}
+
+/** Pole, kudy se do fronty s páskami vchází: rovně za jejím koncem, jinak kde je volno. */
+export function mouthOf(w: World, lane: number[]): number {
+  const tail = lane[lane.length - 1]
+  const before = lane[lane.length - 2]
+  const open = [0, 1, 2, 3].map((d) => step(w, tail, d)).filter((t) => t >= 0 && w.walkable[t] === 1)
+  return open.find((t) => t - tail === tail - before) ?? open[0] ?? -1
 }
 
 /** Jak daleko od stanice smí nejvýš začínat fronta (pole). */
@@ -56,22 +68,25 @@ export function rebuildQueues(w: World): void {
       continue
     }
     if (o.kind === 'loader') {
-      const gate = gateOf(w, o)
-      o.airline = gate ? gate.airline : -1
-      o.usable = gate !== null
-      o.issue = gate ? null : 'gate'
+      o.airline = gateOf(w, o)?.airline ?? -1
+      o.usable = o.airline >= 0
       continue
     }
     if (def.slots === 0 && o.kind !== 'gate') {
       o.usable = true
       continue
     }
-    o.spots = accessTiles(w, o.kind, o.tiles, o.rot, o.flip).filter((t) => w.walkable[t])
+    o.spots = accessTiles(w, o.kind, o.tiles, o.rot, o.flip).filter((t) => w.walkable[t] && w.objectAt[t] === 0)
     w.reserve(o)
     o.usable = o.spots.length > 0
     if (o.kind === 'frame') o.usable &&= o.exit >= 0 && w.walkable[o.exit] === 1
     o.issue = o.usable ? null : 'space'
-    if (def.queue > 0 && o.usable) growing.push(o)
+    if (o.lane.length > 0) {
+      o.chain = [...o.lane]
+      o.lane.forEach((t, k) => { w.chainOwner[t] = o.id; w.chainPos[t] = k })
+      const mouth = mouthOf(w, o.lane)
+      if (mouth >= 0) w.reserved[mouth] = 1
+    } else if (def.queue > 0 && o.usable) growing.push(o)
   }
 
   // Přes místa obsluhy se chodit nedá, dokud na nich někdo stojí.
@@ -119,8 +134,9 @@ export function rebuildQueues(w: World): void {
     return false
   }
 
+  // Na podjezdu se nestojí, jinak by ucpal přechod.
   const free = (t: number, s: number, from: number) =>
-    open(t) && main[t] === 1 && side(w, t) === s && passable(t) && !traps(t) && !blocksTail(t, from)
+    open(t) && w.objectAt[t] === 0 && main[t] === 1 && side(w, t) === s && passable(t) && !traps(t) && !blocksTail(t, from)
 
   const add = (o: GameObject, t: number): true => {
     w.chainOwner[t] = o.id

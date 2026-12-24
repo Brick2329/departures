@@ -1,5 +1,5 @@
 import { PorterState, State, TICKS_PER_SECOND, toTicks, type GameObject, type Porter, type World } from '../state.ts'
-import { nextTile, staffFieldOf } from '../world/flow.ts'
+import { staffFieldOf, staffPath } from '../world/flow.ts'
 import { distance } from '../world/geometry.ts'
 
 /** Vratné body, ze kterých odkládací zóna bere boxy. Nejbližší první. */
@@ -43,8 +43,9 @@ export function rebuildTrays(w: World): void {
     }
     if (!r.usable) { emptyTrays(w, r); continue }
     const home = r.spots[0]
-    r.porter ??= { tile: home, to: home, prog: 0, dur: 1, state: PorterState.IDLE, target: 0, load: 0, timer: 0 }
+    r.porter ??= { tile: home, to: home, prog: 0, dur: 1, state: PorterState.IDLE, target: 0, load: 0, timer: 0, path: [], detour: 0 }
     const h = r.porter
+    h.path = []
     if (!w.staffWalkable[h.to]) { h.tile = home; h.to = home }
   }
   for (const d of deposits) {
@@ -93,18 +94,43 @@ function go(w: World, r: GameObject, h: Porter): void {
   if (!field || field[h.tile] < 0) {
     // Cíl zmizel. S nákladem se vrací domů, bez něj hledá jinou práci. Bez cesty domů čeká.
     if (h.state === PorterState.FETCH) h.state = h.load > 0 ? PorterState.BACK : PorterState.IDLE
+    h.path = []
     return
   }
   if (field[h.tile] === 0) {
     h.timer = toTicks(w.data.porterSeconds)
     return
   }
-  const next = nextTile(w, field, h.tile)
-  if (next < 0) return
+  const plan = () => { h.path = staffPath(w, goal!, h.tile, (t) => stands(w, t)) }
+  if (h.path.length === 0) plan()
+  // Postavil se mu někdo do cesty? Zkusí to jednou obejít.
+  if (h.path.length > 0 && !h.detour && stands(w, h.path[h.path.length - 1])) { h.detour = 1; plan() }
+  const next = h.path[h.path.length - 1]
+  // V rámu někdo stojí s rozpaženýma rukama, na toho počká.
+  if (next === undefined || inFrame(w, next)) return
+  h.path.pop()
+  h.detour = 0
   const diagonal = distance(w, h.tile, next) === 2
   h.to = next
   h.prog = 0
   h.dur = Math.max(1, Math.round((diagonal ? Math.SQRT2 : 1) * toTicks(1 / w.data.walkSpeed)))
+}
+
+/** Stojí na poli někdo? Kdo jen prochází, za chvíli uhne sám. */
+function stands(w: World, tile: number): boolean {
+  const i = w.occupant[tile] - 1
+  return i >= 0 && w.people.f.to[i] === w.people.f.tile[i]
+}
+
+function inFrame(w: World, tile: number): boolean {
+  const o = w.objects.get(w.objectAt[tile])
+  return o?.kind === 'frame' && o.slots.some((i) => i >= 0 && w.people.f.state[i] === State.SERVE)
+}
+
+/** Prochází rámem zrovna nosič? */
+export function porterInFrame(w: World, frame: GameObject): boolean {
+  const t = frame.tiles[0]
+  return w.ofKind('returns').some((r) => r.porter !== null && (r.porter.tile === t || r.porter.to === t))
 }
 
 /** Naloží u vyzvednutí nebo složí doma. */
@@ -122,6 +148,7 @@ function handle(w: World, r: GameObject, h: Porter): void {
     h.load += n
   }
   h.state = h.load > 0 ? PorterState.BACK : PorterState.IDLE
+  h.path = []
 }
 
 function findWork(w: World, r: GameObject, h: Porter): void {
@@ -155,6 +182,7 @@ function findWork(w: World, r: GameObject, h: Porter): void {
   }
   if (!best) return
   h.target = best.id
+  h.path = []
   h.state = PorterState.FETCH
 }
 

@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js'
 import type { GameData } from '../data/game.ts'
 import type { MapObject } from '../worker/protocol.ts'
 import { HALF_H, HALF_W, project } from './iso/iso.ts'
+import { JETWAY } from './iso/objects.ts'
 import { COLORS } from './theme.ts'
 
 /** Obdélník v polích mapy. */
@@ -56,6 +57,8 @@ export class Ground {
       const [x, y] = project((tile % width) + 0.5, Math.floor(tile / width) + 0.5)
       return s.ellipse(x, y, r, r * (HALF_H / HALF_W))
     }
+    // Odbavovací plocha za gaty, po které vedou tubusy.
+    tileShape(g, { x: width, y: 0, w: JETWAY + 1, h: height }).fill(COLORS.apron)
     for (const o of objects) {
       if (o.kind === 'gate') continue
       for (const t of o.chain) dot(t, 3.4).fill(COLORS.spot)

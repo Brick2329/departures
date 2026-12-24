@@ -256,7 +256,7 @@ export function claimPlace(w: World, i: number, chain: number[], spots: number[]
         if (n < 0 || !w.walkable[n] || seen.has(n)) continue
         seen.add(n)
         list.push(n)
-        if (place < 0 && free(n) && !w.chainOwner[n] && !w.reserved[n]) place = n
+        if (place < 0 && free(n) && !w.chainOwner[n] && !w.reserved[n] && !w.objectAt[n]) place = n
       }
     }
   }
@@ -278,7 +278,9 @@ export function settle(w: World): void {
     if (!p.alive[i]) continue
     p.goal[i] = p.via[i] = p.wait[i] = p.wantAt[i] = p.ghost[i] = 0
     if (inGate(p.state[i])) continue
-    if (w.walkable[p.to[i]] && w.occupant[p.to[i]] === 0) w.occupant[p.to[i]] = i + 1
+    // Mezi páskami smí zůstat jen ten, kdo v té frontě stojí.
+    const stays = w.walkable[p.to[i]] || (w.laneAt[p.to[i]] > 0 && w.laneAt[p.to[i]] === p.station[i])
+    if (stays && w.occupant[p.to[i]] === 0) w.occupant[p.to[i]] = i + 1
     else lost.push(i)
   }
   for (const i of lost) {

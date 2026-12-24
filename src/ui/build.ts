@@ -1,19 +1,19 @@
 import type { Kind } from '../data/objects.ts'
-import type { Ghost, View } from '../render/view.ts'
-import { World } from '../sim/state.ts'
-import { checkPlacement, type BuildError, type Command } from '../sim/world/build.ts'
-import { accessTiles, footprint, side } from '../sim/world/geometry.ts'
+import type { Ghost, LaneGhost, View } from '../render/view.ts'
+import { World, type GameObject } from '../sim/state.ts'
+import { hasLane } from '../sim/world/queues.ts'
+import { checkLane, checkPlacement, type BuildError, type Command } from '../sim/world/build.ts'
+import { accessTiles, distance, footprint, side } from '../sim/world/geometry.ts'
 import type { GameData } from '../data/game.ts'
 import type { MapObject } from '../worker/protocol.ts'
 import { button, byId, el } from './dom.ts'
 import { czk, NAMES } from './names.ts'
 
-type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kind } | { type: 'move'; id: number }
+type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kind } | { type: 'move'; id: number } | { type: 'lane' }
 
 const KINDS: [Kind, string][] = [
-  ['entrance', '1'], ['counter', '2'], ['deposit', '3'], ['belt', '4'], ['xray', '5'], ['frame', '6'],
-  ['reclaim', '7'], ['gate', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'], ['returns', '='],
-  ['tunnel', 'T'], ['loader', 'N'],
+  ['counter', '1'], ['deposit', '2'], ['belt', '3'], ['xray', '4'], ['frame', '5'], ['reclaim', '6'],
+  ['returns', '7'], ['tunnel', '8'], ['underpass', '9'], ['merger', '0'], ['splitter', '-'], ['crossing', '='],
 ]
 
 interface Hooks {
@@ -61,6 +61,7 @@ export class Builder {
     }
     add('select', 'Vybrat', 'Esc', { type: 'select' })
     for (const [kind, key] of KINDS) add(kind, NAMES[kind], key, { type: 'build', kind })
+    add('lane', 'Pásky fronty', 'P', { type: 'lane' })
     add('remove', 'Bourat', 'X', { type: 'remove' })
     this.listen()
     this.use({ type: 'select' })
@@ -69,7 +70,10 @@ export class Builder {
   setMap(data: GameData, list: MapObject[]): void {
     this.objects = new Map(list.map((o) => [o.id, o]))
     this.mirror = new World({ ...data, map: { ...data.map } }, [], 0)
-    for (const o of list) for (const t of o.tiles) { this.mirror.objectAt[t] = o.id; this.mirror.walkable[t] = 0 }
+    // Na ověření stavby stačí to, co o objektu ví mapa.
+    for (const o of list) this.mirror.objects.set(o.id, o as unknown as GameObject)
+    this.mirror.resizeMaps()
+    for (const o of list) if (o.mouth >= 0) this.mirror.reserved[o.mouth] = 1
     if (!this.objects.has(this.selected)) this.pick(0)
     this.showFunds(this.money, this.free, this.sorting)
     if (this.tool.type === 'move' && !this.objects.has(this.tool.id)) this.use({ type: 'select' })
@@ -94,6 +98,8 @@ export class Builder {
       b.title = locked ? 'Odemkne se s kontraktem druhé společnosti' : def.wage ? `Mzda ${czk(def.wage * def.staff)} za den` : ''
       b.querySelector('small')!.textContent = locked ? 'zamčeno' : free ? 'zdarma' : czk(def.price)
     }
+    const lane = this.buttons.get('lane')!
+    lane.title = 'Vyznač páskami, kudy se má fronta vinout'
     this.draw()
   }
 
@@ -106,14 +112,16 @@ export class Builder {
     this.tool = tool
     this.path = null
     if (tool.type === 'build' || tool.type === 'remove') this.pick(0)
+    if (tool.type === 'lane') this.flip = false
     const active = tool.type === 'build' ? tool.kind : tool.type
     for (const [key, b] of this.buttons) b.setAttribute('aria-pressed', String(key === active))
     const wall = tool.type === 'build' && this.mirror?.data.objects[tool.kind].zone === 'wall'
     this.hint = tool.type === 'remove' ? 'Klikni nebo táhni přes objekty · Esc konec'
+      : tool.type === 'lane' ? `Táhni od stanice tam, kudy se má fronta vinout, nejvýš ${this.mirror?.data.laneMax ?? 40} polí · Esc konec`
       : tool.type === 'select' ? ''
       : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy · R otočit jeden pás · Esc konec'
       : tool.type === 'build' && tool.kind === 'returns' ? `Odkládání musí být do ${this.mirror?.data.returnRange ?? 6} polí · Esc konec`
-      : tool.type === 'build' && tool.kind === 'loader' ? `Do ${this.mirror?.data.loaderRange ?? 3} polí od gatu · R otočit · Esc konec`
+      : tool.type === 'build' && tool.kind === 'underpass' ? 'Pás pod podlahou, lidé přes něj přejdou · R otočit · Esc konec'
       : wall ? 'Přilne ke stěně · Esc konec' : 'R otočit · F přístup z druhé strany · Esc konec'
     byId('stage').dataset.tool = tool.type === 'move' ? 'build' : tool.type
     this.draw()
@@ -128,7 +136,9 @@ export class Builder {
 
   rotate(): void {
     if (this.tool.type === 'select') {
-      if (this.selected) this.hooks.send([{ type: 'rotate', id: this.selected }])
+      const o = this.objects.get(this.selected)
+      if (o && this.mirror.data.objects[o.kind].fixed) this.hooks.reject('fixed')
+      else if (o) this.hooks.send([{ type: 'rotate', id: o.id }])
       return
     }
     this.rot = (this.rot + 1) % 4
@@ -138,13 +148,16 @@ export class Builder {
   startMove(): void {
     const o = this.objects.get(this.selected)
     if (!o) return
+    if (this.mirror.data.objects[o.kind].fixed) return this.hooks.reject('fixed')
     this.rot = o.rot
     this.flip = o.flip
     this.use({ type: 'move', id: o.id })
   }
 
   removeSelected(): void {
-    if (this.selected) this.hooks.send([{ type: 'remove', id: this.selected }])
+    const o = this.objects.get(this.selected)
+    if (o && this.mirror.data.objects[o.kind].fixed) this.hooks.reject('fixed')
+    else if (o) this.hooks.send([{ type: 'remove', id: this.selected }])
   }
 
   private objectAt(x: number, y: number): MapObject | null {
@@ -175,6 +188,31 @@ export class Builder {
     }
   }
 
+  /** Stanice, od které se táhne fronta, a její pole. Tah smí začít na stanici, u ní i na jejím místě obsluhy. */
+  private lanePlan(path: { x: number; y: number }[]): { station: GameObject; tiles: number[]; error: BuildError | null } | null {
+    const w = this.mirror
+    const inside = path.filter((p) => p.x >= 0 && p.y >= 0 && p.x < w.width && p.y < w.height).map((p) => p.y * w.width + p.x)
+    if (inside.length === 0) return null
+    const near = (o: GameObject) => (o.tiles.includes(inside[0]) || o.spots.includes(inside[0]) ? 0 : Math.min(9, ...o.spots.map((s) => distance(w, s, inside[0]))))
+    let station: GameObject | null = null
+    for (const o of w.objects.values()) if (hasLane(w, o.kind) && near(o) <= 1 && (!station || near(o) < near(station))) station = o
+    if (!station) return null
+    const own = station
+    // Na místech obsluhy fronta nestojí, začíná až za nimi.
+    let from = 0
+    while (from < inside.length && (own.tiles.includes(inside[from]) || own.spots.includes(inside[from]))) from++
+    const tiles = inside.slice(from)
+    const cost = (tiles.length - own.lane.length) * w.data.lanePrice
+    return { station, tiles, error: checkLane(w, own, tiles) ?? (!this.free && cost > this.money ? 'noMoney' : null) }
+  }
+
+  /** Stanice, jejíž pásky jsou na poli. */
+  private laneOwner(x: number, y: number): MapObject | null {
+    const w = this.mirror
+    if (!w || x < 0 || y < 0 || x >= w.width || y >= w.height) return null
+    return this.objects.get(w.laneAt[y * w.width + x]) ?? null
+  }
+
   /** Trasa pásu jako příkazy: nové pásy položí, stávající na trase jen otočí. */
   private beltPlan(path: { x: number; y: number }[]): { command: Command; ghost: Ghost }[] {
     const out: { command: Command; ghost: Ghost }[] = []
@@ -190,6 +228,10 @@ export class Builder {
       if (here && (here.rot === rot || (!next && path.length > 1))) return
       const ghost = this.ghost('belt', p.x, p.y, rot, here?.id)
       if (!ghost) return
+      if (prev && next) {
+        const feed = p.x > prev.x ? 0 : p.x < prev.x ? 2 : p.y > prev.y ? 1 : 3
+        ghost.bend = feed === (rot + 3) % 4 ? 1 : feed === (rot + 1) % 4 ? -1 : 0
+      }
       out.push({
         ghost,
         command: here ? { type: 'move', id: here.id, x: p.x, y: p.y, rot } : { type: 'place', kind: 'belt', x: p.x, y: p.y, rot },
@@ -204,7 +246,15 @@ export class Builder {
     let price = 0
     let marked = this.objects.get(this.selected) ?? null
     const t = this.tool
-    if (t.type === 'build' && t.kind === 'belt') {
+    let lane: LaneGhost | null = null
+    if (t.type === 'lane') {
+      const plan = this.lanePlan(this.path ?? [this.hover])
+      marked = plan ? this.objects.get(plan.station.id) ?? null : null
+      if (plan && this.path) {
+        lane = { tiles: plan.tiles, ok: plan.error === null }
+        price = Math.max(0, plan.tiles.length * this.mirror.data.lanePrice)
+      }
+    } else if (t.type === 'build' && t.kind === 'belt') {
       for (const p of this.beltPlan(this.path ?? [this.hover])) {
         if (p.command.type === 'place') price += this.mirror.data.objects.belt.price
         if (!this.free && price > this.money) p.ghost.ok = false
@@ -217,16 +267,17 @@ export class Builder {
       if (t.type === 'build') price = this.mirror.data.objects[kind].price
       if (g && !this.free && price > this.money) g.ok = false
       if (g) ghosts.push(g)
-    } else if (t.type === 'remove') marked = this.objectAt(this.hover.x, this.hover.y)
+    } else if (t.type === 'remove') marked = this.objectAt(this.hover.x, this.hover.y) ?? this.laneOwner(this.hover.x, this.hover.y)
     byId('hint').textContent = (price > 0 && !this.free ? `${czk(price)} · ` : '') + this.hint
-    this.view.mark(ghosts, marked, t.type === 'remove')
+    if (marked && t.type === 'remove' && this.mirror.data.objects[marked.kind].fixed) marked = null
+    this.view.mark(ghosts, marked, t.type === 'remove', lane ?? (t.type === 'remove' && marked && !this.objectAt(this.hover.x, this.hover.y) ? { tiles: marked.lane, ok: false } : null))
   }
 
   private press(): void {
     const t = this.tool
     const { x, y } = this.hover
     if (t.type === 'remove') return this.removeHere()
-    if (t.type === 'build' && t.kind === 'belt') { this.path = [{ x, y }]; return }
+    if (t.type === 'lane' || (t.type === 'build' && t.kind === 'belt')) { this.path = [{ x, y }]; return }
     if (t.type !== 'build' && t.type !== 'move') return
     const kind = t.type === 'build' ? t.kind : this.objects.get(t.id)!.kind
     const s = this.spot(kind)
@@ -241,7 +292,13 @@ export class Builder {
 
   private removeHere(): void {
     const o = this.objectAt(this.hover.x, this.hover.y)
-    if (!o) return
+    if (!o) {
+      const owner = this.laneOwner(this.hover.x, this.hover.y)
+      if (!owner) return
+      for (const t of owner.lane) this.mirror.laneAt[t] = 0
+      return this.hooks.send([{ type: 'lane', id: owner.id, tiles: [] }])
+    }
+    if (this.mirror.data.objects[o.kind].fixed) return this.drag?.moved ? undefined : this.hooks.reject('fixed')
     // Odebrat hned i z kopie, aby tažení neposlalo stejný objekt dvakrát.
     for (const t of o.tiles) this.mirror.objectAt[t] = 0
     this.hooks.send([{ type: 'remove', id: o.id }])
@@ -263,6 +320,13 @@ export class Builder {
   }
 
   private finishPath(): void {
+    if (this.tool.type === 'lane') {
+      const plan = this.lanePlan(this.path!)
+      this.path = null
+      if (!plan || plan.error) this.hooks.reject(plan?.error ?? 'laneStart')
+      else this.hooks.send([{ type: 'lane', id: plan.station.id, tiles: plan.tiles }])
+      return
+    }
     const plan = this.beltPlan(this.path!)
     this.path = null
     const good = plan.filter((p) => p.ghost.ok)
@@ -301,7 +365,7 @@ export class Builder {
       if (at.x === this.hover.x && at.y === this.hover.y) return
       this.hover = at
       if (this.path) this.extend()
-      else if (d && this.tool.type === 'remove') this.removeHere()
+      else if (d && this.tool.type === 'remove') { d.moved = true; this.removeHere() }
       this.draw()
     })
     const release = (e: PointerEvent) => {
@@ -311,7 +375,7 @@ export class Builder {
       if (!d) return
       if (this.path) this.finishPath()
       else if (!d.moved && d.button === 0 && this.tool.type === 'select') {
-        this.pick(this.objectAt(this.hover.x, this.hover.y)?.id ?? 0)
+        this.pick((this.objectAt(this.hover.x, this.hover.y) ?? this.laneOwner(this.hover.x, this.hover.y))?.id ?? 0)
       } else if (!d.moved && d.button === 2) this.use({ type: 'select' })
       this.hover = this.view.tileAt(e.clientX, e.clientY)
       this.draw()
@@ -338,6 +402,7 @@ export class Builder {
       else if (e.code === 'KeyR') this.rotate()
       else if (e.code === 'KeyF') { this.flip = !this.flip; this.draw() }
       else if (e.code === 'KeyM') this.startMove()
+      else if (e.code === 'KeyP') this.use({ type: 'lane' })
       else if (e.code === 'KeyX') this.use({ type: 'remove' })
       else if (e.key === 'Delete' || e.key === 'Backspace') this.removeSelected()
       else if (pan[e.key]) this.view.pan(...pan[e.key])
@@ -351,6 +416,5 @@ export class Builder {
 function digit(e: KeyboardEvent): string {
   if (/^(Digit|Numpad)\d$/.test(e.code)) return e.code.slice(-1)
   if (e.code === 'Equal') return '='
-  if (e.code === 'KeyT' || e.code === 'KeyN') return e.code.slice(-1)
   return e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : ''
 }

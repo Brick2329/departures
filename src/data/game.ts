@@ -24,8 +24,9 @@ export interface GameData {
   porterSeconds: number
   /** Délka herního dne (s). Na jeho konci se platí mzdy. */
   dayLength: number
-  /** Do kolika polí od gatu smí stát nakládka. */
-  loaderRange: number
+  /** Pásky pro frontu: nejvíc polí a cena jednoho (Kč). */
+  laneMax: number
+  lanePrice: number
   /** Peníze na začátku: základní linka a asi 20 % rezervy (Kč). */
   moneyStart: number
   /** Mzdy nikdy nestlačí zůstatek a hodnotu staveb pod tuto částku, aby šla vždy postavit základní linka. */
@@ -50,9 +51,10 @@ export const gameData: GameData = {
   porterCarry: 5,
   porterSeconds: 1,
   dayLength: 600,
-  loaderRange: 3,
-  moneyStart: 29000,
-  worthFloor: 25000,
+  laneMax: 40,
+  lanePrice: 20,
+  moneyStart: 18600,
+  worthFloor: 16000,
   trayPrice: 100,
   land: { rows: 7, cols: 10, tilePrice: 60, growth: 0.15 },
   objects,

@@ -9,7 +9,7 @@ const GLOBALS: [GlobalField, string][] = [
   ['beltSpeed', 'Pás (pole/s)'], ['walkSpeed', 'Chůze (pole/s)'], ['arrivalWindow', 'Příchody letu (s)'],
   ['turnaround', 'Pauza mezi lety (s)'], ['returnCapacity', 'Boxů u vratného bodu'],
   ['returnRange', 'Dosah vratného bodu'], ['reclaimLimit', 'Prázdných boxů u výstupu'], ['porterCarry', 'Nosič uveze'],
-  ['porterSeconds', 'Nakládání nosiče (s)'], ['dayLength', 'Herní den (s)'], ['loaderRange', 'Dosah nakládky'],
+  ['porterSeconds', 'Nakládání nosiče (s)'], ['dayLength', 'Herní den (s)'], ['lanePrice', 'Pásky fronty (Kč/pole)'],
 ]
 
 export type Scene = 'empty' | 'line' | 'branched' | 'shared' | 'stress'

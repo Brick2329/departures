@@ -4,7 +4,8 @@ import { itemBit, Item, perMinute, toTicks, type World } from '../sim/state.ts'
 import { deserialize, SaveError, serialize } from '../sim/save.ts'
 import { landPrice } from '../sim/world/expand.ts'
 import { readSave, writeSave } from './storage.ts'
-import { leads, strandedBoxes } from '../sim/belts/cells.ts'
+import { feedOf, leads, strandedBoxes } from '../sim/belts/cells.ts'
+import { mouthOf } from '../sim/world/queues.ts'
 import { due } from '../sim/flights/flights.ts'
 import { Sim } from '../sim/sim.ts'
 import { FRAME_MS, type FromWorker, type Info, type ToWorker } from './protocol.ts'
@@ -144,7 +145,7 @@ function sendMap(): void {
     origin: { x: w.originX, y: w.originY },
     objects: [...w.objects.values()].map((o) => ({
       id: o.id, kind: o.kind, x: o.x, y: o.y, rot: o.rot, flip: o.flip,
-      tiles: o.tiles, spots: o.spots, chain: o.chain, usable: o.usable, issue: o.issue,
+      tiles: o.tiles, spots: o.spots, chain: o.chain, exit: o.exit, lane: o.lane, mouth: o.lane.length ? mouthOf(w, o.lane) : -1, feed: feedOf(w, o), usable: o.usable, issue: o.issue,
       airline: o.airline, filter: o.filter, filterOut: o.filterOut,
       bags: o.kind === 'counter' && o.airline >= 0 && leads(w, o, itemBit(Item.BAG, o.airline)),
     })),

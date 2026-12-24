@@ -114,6 +114,7 @@ const panels = new Panels({
   toggleOverlay,
   addTrays: (count) => command({ type: 'trays', count }),
   assign: (airline) => command({ type: 'assign', id: builder.selected, airline }),
+  clearLane: () => command({ type: 'lane', id: builder.selected, tiles: [] }),
   filter: (airline, out) => command({ type: 'filter', id: builder.selected, airline, out }),
   accept: (id) => command({ type: 'accept', id }),
   endContract: (id) => command({ type: 'endContract', id }),

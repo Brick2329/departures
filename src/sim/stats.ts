@@ -8,6 +8,8 @@ const WINDOW = 30
 export function rebuildWages(w: World): void {
   w.wagesPerDay = 0
   for (const o of w.objects.values()) {
+    // Volný gate ani jeho nakládka nikoho nezaměstnávají.
+    if ((o.kind === 'gate' || o.kind === 'loader') && o.airline < 0) continue
     const def = w.data.objects[o.kind]
     w.wagesPerDay += def.staff * def.wage
   }

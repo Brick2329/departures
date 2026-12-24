@@ -1,13 +1,13 @@
 import type { GameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
-import { AIRLINE_SHIFT, CARRIES, FACES, HAS_BAG, HAS_LUGGAGE, HEADER, IS_BAG, LOOK_SHIFT, NEEDS_TRAYS, SITS, STRIDE, STUCK, WEIGHS } from '../sim/snapshot.ts'
+import { AIRLINE_SHIFT, CARRIES, FACES, HAS_BAG, HAS_LUGGAGE, HEADER, IS_BAG, LOOK_SHIFT, NEEDS_TRAYS, SITS, SPREADS, STRIDE, STUCK, WEIGHS } from '../sim/snapshot.ts'
 import { accessDir, DX, DY } from '../sim/world/geometry.ts'
 import { loadOf } from '../ui/load.ts'
 import { FRAME_MS, type MapObject, type ObjectStatus } from '../worker/protocol.ts'
 import type { Frame } from './atlas.ts'
 import type { Batch } from './batch.ts'
 import { C, HALF_H, HALF_W, RISE, type Post } from './iso/iso.ts'
-import { BELT_Z, workPhase } from './iso/objects.ts'
+import { BELT_Z, bendPoint, workPhase } from './iso/objects.ts'
 import { DOOR_PHASES, type ObjectLook, type ObjectSet, type Part, type Sprites } from './sprites.ts'
 import { Track } from './tracks.ts'
 
@@ -40,12 +40,15 @@ interface Body {
 interface Placed { key: number; x: number; y: number; part: Part; body: Body | null }
 
 /** Rovný úsek pásu, po kterém jedou šipky. */
-interface Lane { x: number; y: number; rot: number; length: number; fadeIn: boolean; fadeOut: boolean }
+interface Lane { x: number; y: number; rot: number; length: number; fadeIn: boolean; fadeOut: boolean; bend: number }
 
 interface Badge { x: number; y: number; frame: Frame }
 
 /** Objekt, který se teprve staví. */
-export interface Preview { kind: Kind; x: number; y: number; rot: number; flip: boolean; ok: boolean }
+export interface Preview { kind: Kind; x: number; y: number; rot: number; flip: boolean; ok: boolean; bend?: number }
+
+/** Druhy, po kterých jedou stejné šipky. */
+const ARROWED: Kind[] = ['belt', 'counter', 'xray', 'tunnel', 'loader']
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
 
@@ -66,6 +69,8 @@ export class Scene {
   private low: Placed[] = []
   private parts: Placed[] = []
   private keys = new Float32Array(0)
+  /** Pole, kde pás vede pod podlahou: bit 1 kryt nad vjezdem, 2 nad výjezdem, 4 vždy, výš je směr jízdy. */
+  private below = new Uint8Array(0)
   private lanes: Lane[] = []
   private badges: Badge[] = []
   private previews: Preview[] = []
@@ -99,6 +104,7 @@ export class Scene {
     this.low = []
     this.parts = []
     this.lanes = []
+    this.below = new Uint8Array(data.map.width * data.map.height)
     const { width, height, wallX } = data.map
     const at = new Map<number, MapObject>()
     for (const o of objects) for (const t of o.tiles) at.set(t, o)
@@ -114,6 +120,8 @@ export class Scene {
       this.bodies.set(o.id, body)
       this.place(set, body, body.x, body.y, body.depth)
       this.addLane(o, at, width)
+      if (o.kind === 'underpass') this.below[o.tiles[0]] = lookOfObject(o, 0, at, width).ends | 4 | (o.rot << 3)
+      if (o.lane.length > 0) this.addBarrier(o, width)
     }
     const wall = this.sprites.wall()
     for (let y = 0; y < height; y++) {
@@ -129,21 +137,47 @@ export class Scene {
     for (const part of set.parts) this.parts.push({ key: depth + part.key, x, y, part, body })
   }
 
+  /** Pásky kolem fronty: hrany polí mimo průchod, vjezd a místa u stanice. */
+  private addBarrier(o: MapObject, width: number): void {
+    const order = new Map(o.lane.map((t, k) => [t, k]))
+    const edges = new Map<string, ['x' | 'y', number, number]>()
+    const posts = new Map<string, [number, number]>()
+    o.lane.forEach((t, k) => {
+      const [x, y] = [t % width, Math.floor(t / width)]
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DX[d]
+        const n = nx < 0 || nx >= width ? -1 : t + DX[d] + DY[d] * width
+        const other = order.get(n)
+        if (other !== undefined ? Math.abs(other - k) === 1 : n === o.mouth ? k === o.lane.length - 1 : k === 0 && o.spots.includes(n)) continue
+        const [ex, ey] = [x + (d === 0 ? 1 : 0), y + (d === 1 ? 1 : 0)]
+        const part = d % 2 ? 'x' : 'y'
+        edges.set(`${part} ${ex} ${ey}`, [part, ex, ey])
+        for (const [px, py] of [[ex, ey], [ex + (d % 2), ey + 1 - (d % 2)]]) posts.set(`${px} ${py}`, [px, py])
+      }
+    })
+    const put = (frame: Frame, x: number, y: number, key: number) =>
+      this.parts.push({ key, x: (x - y) * HALF_W, y: (x + y) * HALF_H, part: { key: 0, frame }, body: null })
+    for (const [part, x, y] of edges.values()) put(this.sprites.barrier(part), x, y, x + y + 0.5)
+    for (const [x, y] of posts.values()) put(this.sprites.barrier('post'), x, y, x + y + 0.01)
+  }
+
   private addLane(o: MapObject, at: Map<number, MapObject>, width: number): void {
     const length = this.data.objects[o.kind].length
     // Spojka, rozdělovač a křížení mají vlastní šipky, odkládání a výdej válečky.
-    if (!['belt', 'counter', 'xray', 'tunnel', 'loader'].includes(o.kind)) return
+    if (!ARROWED.includes(o.kind)) return
     const first = o.tiles[0]
     const last = o.tiles[length - 1]
+    const bend = bendOf(o)
     // Pole objektu jdou po směru pásu, první je vjezd.
-    const joins = (t: number, d: number) => {
+    const joins = (t: number, d: number, ahead: boolean) => {
       const x = (t % width) + DX[d]
       const n = x < 0 || x >= width ? undefined : at.get(t + DX[d] + DY[d] * width)
-      return n !== undefined && n.rot === o.rot && ['belt', 'counter', 'xray', 'tunnel', 'loader'].includes(n.kind)
+      if (n === undefined || !ARROWED.includes(n.kind)) return false
+      return ahead ? n.rot === o.rot || (bendOf(n) !== 0 && n.feed === o.rot) : n.rot === (d + 2) % 4
     }
     this.lanes.push({
-      x: (first % width) + 0.5, y: Math.floor(first / width) + 0.5, rot: o.rot, length: o.kind === 'loader' ? 1 : length,
-      fadeIn: !joins(first, (o.rot + 2) % 4), fadeOut: o.kind === 'loader' || !joins(last, o.rot),
+      x: (first % width) + 0.5, y: Math.floor(first / width) + 0.5, rot: o.rot, length: o.kind === 'loader' ? 0.8 : length, bend,
+      fadeIn: !joins(first, bend !== 0 ? (o.feed + 2) % 4 : (o.rot + 2) % 4, false), fadeOut: o.kind === 'loader' || !joins(last, o.rot, true),
     })
   }
 
@@ -188,7 +222,8 @@ export class Scene {
       const x = b.x + ((w - h) / 2) * HALF_W
       const y = b.y + ((w + h) / 2) * HALF_H
       const belt = o.kind === 'belt' || o.kind === 'merger' || o.kind === 'splitter' || o.kind === 'crossing'
-      if (!o.usable) this.badges.push({ x, y: y - 52, frame: this.sprites.bubble('stuck') })
+      // Nakládka volného gatu nemá problém, jen zatím nikomu nepatří.
+      if (!o.usable && !(o.kind === 'loader' && o.airline < 0)) this.badges.push({ x, y: y - 52, frame: this.sprites.bubble('stuck') })
       if (returns && o.kind === 'returns') {
         // Barva varuje, když zásoba dochází.
         this.badges.push({ x, y: y - 44, frame: this.sprites.label(String(s.trays), s.trays < 3 ? C.queue : '#FFFFFF', C.ink) })
@@ -247,7 +282,7 @@ export class Scene {
     }
 
     for (const p of this.previews) {
-      batch.put(this.sprites.preview(p.kind, p.rot, p.flip), (p.x - p.y) * HALF_W, (p.x + p.y) * HALF_H, false, 0.75)
+      batch.put(this.sprites.preview(p.kind, p.rot, p.flip, p.bend), (p.x - p.y) * HALF_W, (p.x + p.y) * HALF_H, false, 0.75)
     }
     for (const b of this.badges) if (inside(b.frame, b.x, b.y, view)) batch.put(b.frame, b.x, b.y)
   }
@@ -262,6 +297,7 @@ export class Scene {
     const shift = (time * this.data.beltSpeed) % ARROW_STEP
     for (const l of this.lanes) {
       const frame = this.sprites.arrow(l.rot)
+      const [ux, uy] = [DX[l.rot], DY[l.rot]]
       const x0 = (l.x - l.y) * HALF_W
       const y0 = (l.x + l.y) * HALF_H
       if (x0 < view.left - 200 || x0 > view.right + 200 || y0 < view.top - 120 || y0 > view.bottom + 120) continue
@@ -269,9 +305,11 @@ export class Scene {
         // Na konci pásu šipka zmizí plynule, dál už nejede.
         const alpha = Math.min(1, l.fadeIn ? (d - 0.12) * 6 : 1, l.fadeOut ? (l.length - d - 0.12) * 6 : 1)
         if (alpha <= 0) continue
-        const x = l.x + DX[l.rot] * (d - 0.5)
-        const y = l.y + DY[l.rot] * (d - 0.5)
-        batch.put(frame, (x - y) * HALF_W, (x + y) * HALF_H, false, alpha)
+        const p = l.bend ? bendPoint(l.bend, d) : null
+        const [u, v] = p ? [p.u, p.v] : [d - 0.5, 0]
+        const x = l.x + ux * u - uy * v
+        const y = l.y + uy * u + ux * v
+        batch.put(p ? this.sprites.arrow(l.rot, p.angle) : frame, (x - y) * HALF_W, (x + y) * HALF_H, false, alpha)
       }
     }
   }
@@ -289,6 +327,16 @@ export class Scene {
     this.dynMirror[i] = mirror ? 1 : 0
     // Hloubka a pořadové číslo v jednom čísle se seřadí naráz.
     this.order[i] = Math.floor((x + y + bias + LIFT) * FINE) * SLOTS + i
+  }
+
+  /** Je věc zrovna pod podlahou podjezdu? Na krytech u krajů je ještě vidět. */
+  private isBelow(x: number, y: number): boolean {
+    const [tx, ty] = [Math.floor(x), Math.floor(y)]
+    const mode = this.below[ty * this.data.map.width + tx]
+    if (!mode) return false
+    const rot = mode >> 3
+    const along = DX[rot] * (x - tx - 0.5) + DY[rot] * (y - ty - 0.5)
+    return (!(mode & 1) || along > -0.36) && (!(mode & 2) || along < 0.36)
   }
 
   private widen(): void {
@@ -311,7 +359,10 @@ export class Scene {
       const look = pose >> LOOK_SHIFT
       const airline = (flags >> AIRLINE_SHIFT) & 7
       const frame = flags & IS_BAG ? s.suitcase(pose & 3, look, airline) : s.tray(pose & 3, look, (pose & HAS_LUGGAGE) !== 0, airline)
-      this.add(frame, c.x0[id] + (c.x1[id] - c.x0[id]) * t, c.y0[id] + (c.y1[id] - c.y0[id]) * t, 0, false, view)
+      const x = c.x0[id] + (c.x1[id] - c.x0[id]) * t
+      const y = c.y0[id] + (c.y1[id] - c.y0[id]) * t
+      if (this.isBelow(x, y)) continue
+      this.add(frame, x, y, 0, false, view)
     }
 
     const p = this.people
@@ -327,7 +378,8 @@ export class Scene {
       const sit = !moving && (pose & SITS) !== 0
       const step = moving ? Math.floor((p.walked[id] - p.stride[id] * (1 - t) + 64) * STEPS_PER_TILE) & 3 : -1
       const look = pose >> LOOK_SHIFT
-      const frame = s.person(look, (flags >> AIRLINE_SHIFT) & 7, dir, step, (flags & CARRIES) !== 0, (flags & HAS_BAG) !== 0 && !(pose & WEIGHS), sit)
+      const frame = !moving && pose & SPREADS ? s.spread(look, (flags >> AIRLINE_SHIFT) & 7, dir)
+        : s.person(look, (flags >> AIRLINE_SHIFT) & 7, dir, step, (flags & CARRIES) !== 0, (flags & HAS_BAG) !== 0 && !(pose & WEIGHS), sit)
       this.add(frame, x, y, 0.03, mirrored(dir), view, sit ? 0.05 : 0)
       if (flags & (NEEDS_TRAYS | STUCK)) this.add(s.bubble(flags & NEEDS_TRAYS ? 'trays' : 'stuck'), x, y, sit ? 1.3 : 1.42, false, view, 0.02)
     }
@@ -390,17 +442,22 @@ function lowerBound(keys: Float32Array, value: number): number {
   return lo
 }
 
-/** Podoba objektu. Pás navíc ukáže, odkud do něj vjíždí boční pás. */
+/** Roh pásu: z které strany se do něj vjíždí. */
+function bendOf(o: MapObject): number {
+  if (o.kind !== 'belt' || o.feed < 0) return 0
+  return o.feed === (o.rot + 3) % 4 ? 1 : o.feed === (o.rot + 1) % 4 ? -1 : 0
+}
+
+/** Podoba objektu. Pás se sám zaoblí do rohu, podjezdy za sebou mají kryt jen na krajích. */
 function lookOfObject(o: MapObject, number: number, at: Map<number, MapObject>, width: number): ObjectLook {
-  const feeds = (side: number) => {
-    if (o.kind !== 'belt') return false
-    const d = (o.rot + side) % 4
+  const follows = (d: number) => {
     const x = (o.tiles[0] % width) + DX[d]
     const n = x < 0 || x >= width ? undefined : at.get(o.tiles[0] + DX[d] + DY[d] * width)
-    return n?.kind === 'belt' && n.rot === (d + 2) % 4
+    return n?.kind === 'underpass' && n.rot === o.rot
   }
+  const ends = o.kind !== 'underpass' ? 0 : (follows((o.rot + 2) % 4) ? 0 : 1) + (follows(o.rot) ? 0 : 2)
   return {
     kind: o.kind, rot: o.rot, flip: o.flip, airline: o.airline, filter: o.filter, filterOut: o.filterOut, number,
-    right: feeds(1), left: feeds(3),
+    bend: bendOf(o), ends,
   }
 }

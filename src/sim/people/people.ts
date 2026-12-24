@@ -4,7 +4,7 @@ import { collect, finishPacking } from '../stations/reclaim.ts'
 import { pathIn, pathLength } from '../../data/gate.ts'
 import { finishBoarding } from '../flights/flights.ts'
 import { finishService } from '../stations/stations.ts'
-import { takeTrays } from '../trays/trays.ts'
+import { porterInFrame, takeTrays } from '../trays/trays.ts'
 import { boxOf, Item, itemBit, Loc, Problem, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
 import { entryPos, ENTRIES, fieldOf } from '../world/flow.ts'
 import { gateLocal } from '../world/gateroom.ts'
@@ -89,8 +89,8 @@ function beginService(w: World, i: number): void {
   const p = w.people.f
   const o = w.objects.get(p.station[i])!
   const ticks = toTicks(w.data.objects[o.kind].seconds)
-  // Za rámem musí být kam vyjít.
-  if (o.kind === 'frame' && w.occupant[o.exit] !== 0 && ++p.wait[i] < 200) return
+  // Za rámem musí být kam vyjít a nesmí jím zrovna procházet nosič.
+  if (o.kind === 'frame' && (w.occupant[o.exit] !== 0 || porterInFrame(w, o)) && ++p.wait[i] < 200) return
   if (o.kind === 'deposit' && !takeTrays(w, i, o)) {
     p.state[i] = State.WAIT_TRAYS
     p.problem[i] = Problem.NO_TRAYS
@@ -171,6 +171,8 @@ export function choose(w: World, i: number): void {
       for (const s of o.slots) if (s >= 0) load++
       if (load >= o.chain.length + def.slots) continue
       cost += (load * toTicks(def.seconds)) / def.slots
+      // Mezi páskami se musí projít celá volná část.
+      if (o.lane.length > 0) cost += Math.max(0, o.lane.length - load) * walkTicks
     }
     if (cost < bestCost) { best = o; bestCost = cost }
   }
@@ -253,7 +255,7 @@ function walk(w: World, i: number): void {
       o.slots[seat] = i
       p.slot[i] = seat
       vacate(w, i)
-      const path = pathIn(gateLocal(w, o, tile)[0], seat)
+      const path = pathIn(gateLocal(w, o, tile)[1], seat)
       p.to[i] = o.tiles[0]
       p.prog[i] = 0
       p.dur[i] = Math.max(1, Math.round(pathLength(path) * toTicks(1 / w.data.walkSpeed)))

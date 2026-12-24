@@ -3,7 +3,9 @@ import type { Kind } from '../../data/objects.ts'
 import { makeStray } from '../belts/cells.ts'
 import { detachAll } from '../people/people.ts'
 import type { World } from '../state.ts'
-import { checkPlacement, occupy, rebuild } from './build.ts'
+import { releaseGate } from '../flights/flights.ts'
+import { checkPlacement, empty, occupy, rebuild } from './build.ts'
+import { addFixtures } from './fixtures.ts'
 import { accessDir } from './geometry.ts'
 
 const WIDER: Kind[] = ['counter', 'xray', 'frame']
@@ -43,4 +45,20 @@ export function widenStations(w: World): void {
     w.objects.delete(o.id)
   }
   rebuild(w)
+}
+
+/**
+ * Převod her z verze 3: vstupy, gaty a nakládky si hráč stavěl sám, teď stojí pevně na kraji.
+ * Staré zmizí (peníze za ně vrátil převod dat) a jejich společnosti dostanou nové gaty.
+ */
+export function moveToEdge(w: World): void {
+  const owners = w.ofKind('gate').map((g) => g.airline)
+  for (const kind of ['entrance', 'gate', 'loader'] as const) for (const o of w.ofKind(kind)) {
+    empty(w, o)
+    releaseGate(w, o)
+    w.objects.delete(o.id)
+  }
+  for (const kind of ['entrance', 'gate', 'loader'] as const) w.byKind.delete(kind)
+  addFixtures(w)
+  for (const o of w.objects.values()) if (o.kind === 'gate') o.airline = owners.shift() ?? -1
 }

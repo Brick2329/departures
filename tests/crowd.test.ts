@@ -32,9 +32,9 @@ test('na základní lince se 40 cestujícími nikdo nikým neprojde', () => {
 
 test('fronta nikdy nepřehradí průchod', () => {
   // Chodba široká jedno pole vede kolem čela přepážky, fronta v ní vzniknout nesmí.
-  const corridor: Placement[] = [['entrance', 0, 5], ['counter', 3, 6, 0, true]]
-  for (let x = 1; x < 10; x++) corridor.push(['belt', x, 4])
-  for (const x of [1, 2, 5, 6, 7, 8, 9]) corridor.push(['belt', x, 6])
+  const corridor: Placement[] = [['counter', 3, 8, 0, true]]
+  for (let x = 1; x < 10; x++) corridor.push(['belt', x, 6])
+  for (const x of [1, 2, 5, 6, 7, 8, 9]) corridor.push(['belt', x, 8])
   for (const layout of [corridor, basicLine, sharedLine]) {
     const sim = new Sim()
     sim.build(layout)

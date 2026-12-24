@@ -10,6 +10,7 @@ import { audit, runUntil } from './helpers.ts'
 const lineCost = basicLine.reduce((n, [k]) => n + gameData.objects[k].price, 0)
 const game = (seed = 1) => new Sim({ seed, sandbox: false })
 const pay = (sim: Sim) => basicLine.map(([kind, x, y, rot, flip]) => {
+  if (kind === 'gate') return sim.build([[kind, x, y]])[0]
   const r = sim.execute({ type: 'place', kind, x, y, rot, flip })
   if (!r.ok) throw new Error(`${kind}: ${r.error}`)
   return r.id
@@ -41,9 +42,10 @@ test('bourání vrátí celou cenu, přesun je zdarma', () => {
   const sim = game()
   const ids = pay(sim)
   const before = sim.world.money
-  sim.execute({ type: 'move', id: ids[0], x: 0, y: 8 })
+  sim.execute({ type: 'move', id: ids[0], x: 2, y: 9 })
   expect(sim.world.money).toBe(before)
   for (const id of ids) sim.execute({ type: 'remove', id })
+  expect(sim.world.ofKind('gate')).toHaveLength(2)
   expect(sim.world.money).toBe(gameData.moneyStart)
 })
 

@@ -12,7 +12,8 @@ import { updateReclaims } from './stations/reclaim.ts'
 import { updateLoaders, updateQueues } from './stations/stations.ts'
 import { updateStats } from './stats.ts'
 import { updateTrays } from './trays/trays.ts'
-import { execute, type Command, type Result } from './world/build.ts'
+import { defaultAirline, execute, rebuild, type Command, type Result } from './world/build.ts'
+import { addFixtures } from './world/fixtures.ts'
 
 export interface SimOptions {
   seed?: number
@@ -45,6 +46,8 @@ export class Sim {
     const data = structuredCloneData(options.data ?? gameData)
     this.world = new World(data, options.contracts ?? [firstContract], options.seed ?? 1, options.sandbox ?? true)
     refreshOffers(this.world)
+    addFixtures(this.world)
+    rebuild(this.world)
   }
 
   /** Provede příkaz mezi dvěma tiky. Jde to i v pauze. */
@@ -52,8 +55,15 @@ export class Sim {
     return execute(this.world, command)
   }
 
+  /** Postaví připravenou linku. Gate se nestaví, jen se přidělí společnosti, která jich má nejméně. */
   build(layout: Placement[]): number[] {
     return layout.map(([kind, x, y, rot, flip]) => {
+      if (kind === 'gate') {
+        const gate = this.world.objects.get(this.world.objectAt[y * this.world.width + x])
+        if (gate?.kind !== 'gate') throw new Error(`gate [${x}, ${y}] tu nestojí`)
+        execute(this.world, { type: 'assign', id: gate.id, airline: defaultAirline(this.world, 'gate') }, true)
+        return gate.id
+      }
       const r = execute(this.world, { type: 'place', kind, x, y, rot, flip }, true)
       if (!r.ok) throw new Error(`${kind} [${x}, ${y}]: ${r.error}`)
       return r.id
@@ -125,7 +135,9 @@ export class Sim {
     for (const f of w.flights.values()) for (const v of [f.id, f.boarded, f.bags, f.loaded, f.gate]) mix(v)
     for (const c of [...w.contracts, ...w.offers]) for (const v of [c.id, c.airline, c.reward, c.lastFlight]) mix(v)
     for (const o of w.objects.values()) {
-      for (const v of [o.id, o.airline, o.filter, o.filterOut, o.inbound, o.timer, o.flight, o.trays, ...(o.porter ? Object.values(o.porter) as number[] : []), ...o.slots, ...o.queue, ...o.pending]) mix(v)
+      const h = o.porter
+      const porter = h ? [h.tile, h.to, h.prog, h.dur, h.state, h.target, h.load, h.timer, h.detour, ...h.path] : []
+      for (const v of [o.id, o.airline, o.filter, o.filterOut, o.inbound, o.timer, o.flight, o.trays, ...porter, ...o.slots, ...o.queue, ...o.pending, ...o.lane]) mix(v)
     }
     return h
   }

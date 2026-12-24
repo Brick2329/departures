@@ -5,6 +5,7 @@ import { Atlas } from './atlas.ts'
 import { Batch } from './batch.ts'
 import { areaOf, Ground, landArea, tileShape, type Area } from './ground.ts'
 import { HALF_H, HALF_W, project } from './iso/iso.ts'
+import { JETWAY } from './iso/objects.ts'
 import { Scene, type Preview } from './scene.ts'
 import { Sprites } from './sprites.ts'
 import { COLORS } from './theme.ts'
@@ -15,6 +16,9 @@ export interface Ghost extends Preview {
   /** Odkud přistoupí lidé. */
   access: number[]
 }
+
+/** Fronta s páskami, kterou hráč právě kreslí. */
+export interface LaneGhost { tiles: number[]; ok: boolean }
 
 const MAX_ZOOM = 2.5
 /** Nad podlahou je potřeba místo na vysoké objekty. */
@@ -49,7 +53,7 @@ export class View {
     })
     host.appendChild(this.app.canvas)
     this.app.stage.eventMode = 'none'
-    this.floor.addChild(this.land, this.ground.layer, this.under)
+    this.floor.addChild(this.ground.layer, this.land, this.under)
     this.app.stage.addChild(this.floor, this.batch.mesh, this.over)
     this.app.ticker.add(() => this.tick())
     // PixiJS kreslí s nízkou prioritou, tohle běží až po něm.
@@ -109,7 +113,7 @@ export class View {
   }
 
   /** Nakreslí náhled stavby a obrys vybraného objektu. */
-  mark(ghosts: Ghost[], selected: MapObject | null, removing: boolean): void {
+  mark(ghosts: Ghost[], selected: MapObject | null, removing: boolean, lane: LaneGhost | null = null): void {
     const under = this.under.clear()
     const over = this.over.clear()
     const width = this.data.map.width
@@ -127,6 +131,14 @@ export class View {
         const [x, y] = project((t % width) + 0.5, Math.floor(t / width) + 0.5)
         under.ellipse(x, y, 10, 5).stroke({ color, width: 2 })
       }
+    }
+    if (lane) {
+      const color = lane.ok ? COLORS.good : COLORS.jam
+      const middle = (t: number) => project((t % width) + 0.5, Math.floor(t / width) + 0.5)
+      for (const t of lane.tiles) tileShape(over, { x: t % width, y: Math.floor(t / width), w: 1, h: 1 }, 0.06).fill({ color, alpha: 0.35 })
+      lane.tiles.forEach((t, k) => (k ? over.lineTo(...middle(t)) : over.moveTo(...middle(t))))
+      over.stroke({ color, width: 3 })
+      if (lane.tiles.length > 0) over.circle(...middle(lane.tiles[0]), 6).fill(color)
     }
     this.scene.setPreviews(ghosts)
   }
@@ -152,7 +164,9 @@ export class View {
   /** Obdélník na obrazovce při přiblížení 1, do kterého se vejde celá mapa. */
   private box(): Area {
     const { width, height } = this.data.map
-    return { x: -height * HALF_W, y: -HEADROOM, w: (width + height) * HALF_W, h: (width + height) * HALF_H + HEADROOM }
+    // Vpravo dole ještě vedou tubusy k letadlům.
+    const w = width + JETWAY
+    return { x: -height * HALF_W, y: -HEADROOM, w: (w + height) * HALF_W, h: (w + height) * HALF_H + HEADROOM }
   }
 
   zoom(factor: number, px: number, py: number): void {

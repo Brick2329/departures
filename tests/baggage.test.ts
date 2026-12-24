@@ -10,12 +10,12 @@ test('letadlo čeká na všechny odbavené kufry', () => {
   const sim = new Sim({ contracts: [always()] })
   const ids = sim.build(basicLine)
   const w = sim.world
-  const loader = ids[basicLine.findIndex(([k]) => k === 'loader')]
-  sim.execute({ type: 'remove', id: loader })
+  const last = basicLine.findIndex(([k, x, y]) => k === 'belt' && x === 18 && y === 12)
+  sim.execute({ type: 'remove', id: ids[last] })
   sim.step(200)
-  // Bez nakládky přepážka cestující s kufrem nepřijme.
+  // Bez pásu až k nakládce přepážka cestující s kufrem nepřijme.
   expect(sim.problems().noBagRoute).toBeGreaterThan(0)
-  sim.build([['loader', 13, 12]])
+  sim.build([basicLine[last]])
   runUntil(sim, () => { const f = [...w.flights.values()][0]; return f.boarded > 0 && f.loaded > 0 }, 20_000)
   runUntil(sim, () => w.stats.departed === 1, 20_000)
   expect(w.stats.boarded).toBe(12)
@@ -40,9 +40,8 @@ test('filtr rozdělovače pošle kufry každé společnosti k její nakládce', 
   sim.execute({ type: 'assign', id: at('gate', 1), airline: 0 })
   sim.execute({ type: 'assign', id: at('counter', 0), airline: 0 })
   sim.execute({ type: 'assign', id: at('counter', 1), airline: 1 })
-  expect(w.objects.get(at('loader', 0))!.airline).toBe(0)
-  expect(w.objects.get(at('loader', 1))!.airline).toBe(1)
-  const loaded = () => [0, 1].map((n) => w.objects.get(at('loader', n))!.log.length)
+  expect(w.ofKind('loader').map((o) => o.airline)).toEqual([1, 0])
+  const loaded = () => w.ofKind('loader').map((o) => o.log.length)
 
   // Rozdělovač pozná cíl i bez filtru, protože špatnou větví by kufr nedojel.
   sim.step(1500)

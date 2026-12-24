@@ -33,6 +33,13 @@ export interface MapObject {
   tiles: number[]
   spots: number[]
   chain: number[]
+  /** Fronta vyznačená páskami a pole, kudy se do ní vchází. */
+  lane: number[]
+  mouth: number
+  /** Pole, na které se ze vstupu nebo rámu vychází. */
+  exit: number
+  /** Směr, kterým do pásu přijíždějí věci, -1 = nic do něj nevede. */
+  feed: number
   usable: boolean
   issue: Issue
   airline: number

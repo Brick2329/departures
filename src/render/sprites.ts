@@ -5,7 +5,7 @@ import { EMPTY, type Area, type Atlas, type Frame } from './atlas.ts'
 import { beltSuitcase, tray, trayStack } from './iso/bags.ts'
 import { face, Model, paint, project, type G, type Post, type Prim } from './iso/iso.ts'
 import { bubble, rr } from './iso/marks.ts'
-import { beltArrow, BELT_Z, NOBODY, objectModel, wallModel, type Options } from './iso/objects.ts'
+import { barrierModel, beltArrow, BELT_Z, NOBODY, objectModel, wallModel, type Options } from './iso/objects.ts'
 import { LOOKS, person, STAFF, type Look, type Pose } from './iso/people.ts'
 import { slice } from './iso/slice.ts'
 
@@ -14,7 +14,7 @@ export const DOOR_PHASES = 8
 /** Křídla jsou čtyři, po čtvrtotáčce vypadají stejně. */
 const DOOR_PERIOD = Math.PI / 2 / 0.9
 /** Od jaké výšky je díl nad hlavou nebo nad věcí na pásu. */
-const OVERHEAD: Partial<Record<Kind, number>> = { xray: 0.78, tunnel: 0.8, crossing: 0.86, frame: 1.5, gate: 1.35, entrance: 1.2 }
+const OVERHEAD: Partial<Record<Kind, number>> = { xray: 0.78, tunnel: 0.8, crossing: 0.86, frame: 1.5, gate: 1.35, entrance: 1.2, loader: 0.92 }
 
 /** Kus objektu v atlasu. Hloubka i poloha jsou vůči levému hornímu rohu objektu na mapě. */
 export interface Part {
@@ -40,9 +40,13 @@ export interface ObjectLook {
   filter: number
   filterOut: number
   number: number
-  left: boolean
-  right: boolean
+  /** Roh pásu a kryty podjezdu, viz `Options`. */
+  bend: number
+  ends: number
 }
+
+/** V kolika natočeních jede šipka zatáčkou. */
+const ARROW_TURNS = 6
 
 const PERSON: Area = [-34, -62, 34, 14]
 /** Kresba ve fázi, kterou má člověk právě v kroku: stojí, nebo jeden ze čtyř kroků. */
@@ -53,6 +57,7 @@ export class Sprites {
   readonly atlas: Atlas
   private readonly objects = new Map<string, ObjectSet>()
   private readonly people: Frame[] = []
+  private readonly arrows: Frame[] = []
   private readonly misc = new Map<string, Frame>()
   private readonly ready = new Set<number>()
 
@@ -93,8 +98,21 @@ export class Sprites {
     return this.once(`bubble ${kind}`, () => this.atlas.bake((g) => bubble(g, kind, 0), [-10, -16, 10, 6]))
   }
 
-  arrow(rot: number): Frame {
-    return this.once(`arrow ${rot}`, () => this.atlas.bake((g) => beltArrow(g, rot), [-20, -24, 20, 12]))
+  /** `angle` je natočení v zatáčce, od -90 do 90 stupňů. */
+  arrow(rot: number, angle = 0): Frame {
+    const turn = Math.round((angle / (Math.PI / 2)) * ARROW_TURNS)
+    return this.arrows[rot * 32 + turn + 16] ??= this.atlas.bake((g) => beltArrow(g, rot, (turn / ARROW_TURNS) * (Math.PI / 2)), [-20, -24, 20, 12])
+  }
+
+  /** Cestující v rámu s rozpaženýma rukama. */
+  spread(look: number, airline: number, dir: number): Frame {
+    const back = dir > 1
+    return this.once(`spread ${look} ${airline} ${back}`, () => this.bakePerson(LOOKS[look], airlines[airline], { dir: back ? 3 : 0, spread: true }))
+  }
+
+  /** Díl pásek kolem fronty. */
+  barrier(part: 'post' | 'x' | 'y'): Frame {
+    return this.once(`barrier ${part}`, () => this.model(barrierModel(part)))
   }
 
   suitcase(rot: number, shape: number, airline: number): Frame {
@@ -149,17 +167,17 @@ export class Sprites {
   }
 
   object(o: ObjectLook): ObjectSet {
-    const id = [o.kind, o.rot, o.flip ? 1 : 0, o.airline, o.kind === 'splitter' ? `${o.filter} ${o.filterOut}` : '', o.number, o.left ? 'l' : '', o.right ? 'r' : ''].join(' ')
+    const id = [o.kind, o.rot, o.flip ? 1 : 0, o.airline, o.kind === 'splitter' ? `${o.filter} ${o.filterOut}` : '', o.number, o.bend, o.ends].join(' ')
     const make = (extra: Options) => objectModel(o.kind, 0, 0, o.rot, o.flip, {
       airline: airlines[o.airline], filter: airlines[o.filter] ?? null, filterOut: o.filterOut, number: o.number,
-      left: o.left, right: o.right, bare: true, ...extra,
+      bend: o.bend, ends: o.ends, bare: true, ...extra,
     })
     return this.set(id, make, OVERHEAD[o.kind] ?? 9, o.kind)
   }
 
   /** Celý objekt v jednom kuse pro průhledný náhled stavby, v dílech by prosvítaly spáry. */
-  preview(kind: Kind, rot: number, flip: boolean): Frame {
-    return this.once(`preview ${kind} ${rot} ${flip}`, () => this.model(objectModel(kind, 0, 0, rot, flip, { bare: true })))
+  preview(kind: Kind, rot: number, flip: boolean, bend = 0): Frame {
+    return this.once(`preview ${kind} ${rot} ${flip} ${bend}`, () => this.model(objectModel(kind, 0, 0, rot, flip, { bare: true, bend })))
   }
 
   /** Rozřeže objekt na díly. Svítící stav se uloží jen u dílů, na kterých je vidět. */

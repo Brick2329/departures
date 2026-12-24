@@ -1,9 +1,9 @@
 import { cellTicks } from './belts/move.ts'
-import { Item, Loc, State, type GameObject, type World } from './state.ts'
+import { Item, Loc, State, toTicks, type GameObject, type World } from './state.ts'
 import { lookOf } from './people/look.ts'
 import { gateSpot } from '../data/gate.ts'
 import { gatePosition } from './world/gateroom.ts'
-import { accessDir, DX, DY } from './world/geometry.ts'
+import { direction, DX, DY } from './world/geometry.ts'
 
 /** Hlavička: tick, počet lidí, věcí na pásech, nosičů a pracujících objektů. */
 export const HEADER = 5
@@ -29,7 +29,9 @@ export const FACES = 4
 export const SITS = 8
 /** Kufr k odbavení leží na váze, ne u nohou. */
 export const WEIGHS = 16
-export const LOOK_SHIFT = 5
+/** Stojí v rámu s rozpaženýma rukama. */
+export const SPREADS = 32
+export const LOOK_SHIFT = 6
 /** Vzhled věci: 0–3 = směr pásu, dál jestli nese zavazadlo a čí podoba k ní patří. */
 export const HAS_LUGGAGE = 4
 /** O kolik se vyhne ten, kdo se protahuje kolem jiného (pole). */
@@ -46,13 +48,15 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   const out = new Float32Array(buffer)
   const p = w.people.f
   const width = w.width
+  const step = toTicks(1 / w.data.walkSpeed)
   let o = HEADER
 
   for (let i = 0; i < w.people.hi; i++) {
     if (!p.alive[i]) continue
     const a = p.tile[i]
     const b = p.to[i]
-    const t = a === b ? 0 : p.prog[i] / p.dur[i]
+    const inFrame = a !== b && p.state[i] === State.SERVE
+    const t = a === b ? 0 : inFrame ? pausing(p.prog[i], p.dur[i], step) : p.prog[i] / p.dur[i]
     const ax = a % width
     const ay = Math.floor(a / width)
     out[o] = i
@@ -69,7 +73,7 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     out[o + 3] = p.state[i] + (stuck ? STUCK : 0) + (carries ? CARRIES : 0) +
       (p.state[i] === State.WAIT_TRAYS ? NEEDS_TRAYS : 0) +
       (p.bag[i] >= 0 ? HAS_BAG : 0) + (p.airline[i] << AIRLINE_SHIFT)
-    out[o + 4] = poseOf(w, i)
+    out[o + 4] = poseOf(w, i) + (inFrame && t === 0.5 ? FACES + SPREADS : 0)
     o += STRIDE
   }
 
@@ -83,12 +87,21 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     const t = c.slow[i] ? scanned(c.prog[i], ticks[c.slow[i]], ticks[0]) : Math.min(1, c.prog[i] / ticks[0]) - 0.5
     const dir = t < 0 ? c.from[i] : c.dir[i]
     out[o] = c.item[i]
-    out[o + 1] = (c.tile[i] % width) + 0.5 + DX[dir] * t
-    out[o + 2] = Math.floor(c.tile[i] / width) + 0.5 + DY[dir] * t
+    let x = DX[dir] * t
+    let y = DY[dir] * t
+    if (c.from[i] % 2 !== c.dir[i] % 2 && c.bend[i]) {
+      // Obloukem kolem vnitřního rohu pole.
+      const angle = ((t + 0.5) * Math.PI) / 2
+      const [f, d] = [c.from[i], c.dir[i]]
+      x = (DX[d] - DX[f]) * 0.5 + DX[f] * Math.sin(angle) * 0.5 - DX[d] * Math.cos(angle) * 0.5
+      y = (DY[d] - DY[f]) * 0.5 + DY[f] * Math.sin(angle) * 0.5 - DY[d] * Math.cos(angle) * 0.5
+    }
+    out[o + 1] = (c.tile[i] % width) + 0.5 + x
+    out[o + 2] = Math.floor(c.tile[i] / width) + 0.5 + y
     const item = c.item[i]
     out[o + 3] = b.screened[item] + b.kind[item] * IS_BAG + (b.airline[item] << AIRLINE_SHIFT)
     const bag = b.kind[item] === Item.BAG
-    out[o + 4] = c.dir[i] + (!bag && b.last[item] ? HAS_LUGGAGE : 0) + ((bag ? b.shape[item] : lookOf(w, b.owner[item])) << LOOK_SHIFT)
+    out[o + 4] = (c.bend[i] ? dir : c.dir[i]) + (!bag && b.last[item] ? HAS_LUGGAGE : 0) + ((bag ? b.shape[item] : lookOf(w, b.owner[item])) << LOOK_SHIFT)
     o += STRIDE
     boxes++
   }
@@ -127,6 +140,12 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   return buffer
 }
 
+/** Průchod rámem: dojde doprostřed, chvíli stojí a odejde. */
+function pausing(prog: number, dur: number, step: number): number {
+  const walk = Math.min(step, dur / 2)
+  return prog < walk ? prog / walk / 2 : prog > dur - walk ? 1 - (dur - prog) / walk / 2 : 0.5
+}
+
 /** Úkrok ke své pravé straně, uprostřed kroku největší. */
 function aside(out: Float32Array, o: number, dx: number, dy: number, t: number): void {
   const k = (Math.sin(t * Math.PI) * ASIDE) / Math.hypot(dx, dy)
@@ -143,11 +162,11 @@ function poseOf(w: World, i: number): number {
   if (!o || p.to[i] !== p.tile[i]) return pose
   if (state === State.GATE_WAIT) {
     const spot = gateSpot(p.slot[i])
-    return pose + FACES + ((accessDir(o.rot, o.flip) + (spot.look > 0 ? 0 : 2)) % 4) + (spot.sit ? SITS : 0)
+    return pose + FACES + (spot.look === 0 ? 0 : spot.look > 0 ? 1 : 3) + (spot.sit ? SITS : 0)
   }
   if (state === State.QUEUE && w.chainPos[p.tile[i]] > 0) {
     // Ve frontě se kouká na toho před sebou.
-    return pose + FACES + toward(w, p.tile[i], o.chain[w.chainPos[p.tile[i]] - 1])
+    return pose + FACES + direction(w, p.tile[i], o.chain[w.chainPos[p.tile[i]] - 1])
   }
   if (o.kind === 'counter' && state === State.SERVE && p.bag[i] >= 0) pose += WEIGHS
   for (let d = 0; d < 4; d++) {
@@ -156,11 +175,6 @@ function poseOf(w: World, i: number): number {
     if (o.kind !== 'entrance' && x >= 0 && x < w.width && w.objectAt[y * w.width + x] === o.id) return pose + FACES + d
   }
   return pose
-}
-
-function toward(w: World, from: number, to: number): number {
-  const dx = (to % w.width) - (from % w.width)
-  return dx > 0 ? 0 : dx < 0 ? 2 : to > from ? 1 : 3
 }
 
 /** Pracuje na objektu někdo a co na něm leží? Podle toho se rozsvítí rentgen, váha a rám. */
