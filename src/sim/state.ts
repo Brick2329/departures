@@ -26,6 +26,8 @@ export const State = {
   GATE_WAIT: 10,
   /** Stojí u odkládání a čeká na prázdné boxy. */
   WAIT_TRAYS: 11,
+  /** Jde z místa v čekárně do nástupních dveří. */
+  BOARD: 12,
 } as const
 
 /** Proč cestující nemůže dál. Fronta problém není. */
@@ -60,6 +62,7 @@ const PERSON_KEYS = [
   'stage', 'state', 'tile', 'to', 'prog', 'dur', 'station', 'slot', 'timer', 'chain',
   'flight', 'boxes', 'box0', 'box1', 'box2', 'problem', 'look', 'trays',
   'airline', 'bag',
+  'wait', 'want', 'wantAt', 'side', 'ghost', 'goal', 'via',
 ] as const
 const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 'flight'] as const
 export const CELL_KEYS = [
@@ -103,7 +106,10 @@ export interface GameObject {
   /** Rozdělovač: společnost, kterou posílá do větve `filterOut` (0 rovně, 1 vpravo, 2 vlevo). -1 = bez filtru. */
   filter: number
   filterOut: number
+  /** Pole po řadách ve směru pásu, první řadou vede pás. */
   tiles: number[]
+  /** Kolik polí má jedna řada. */
+  length: number
   /** Pole, na kterých stojí obsluhovaní. */
   spots: number[]
   /** Pole fronty od hlavy ke konci. */
@@ -133,8 +139,9 @@ export interface GameObject {
   /** Jakou část času objekt pracuje a jakou stojí, protože nemá kam pustit dál (0–1). */
   working: number
   blocked: number
-  field: Int32Array | null
-  fieldVersion: number
+  /** Vzdálenosti ke vstupním místům fronty: od čela, od půlky a od konce. */
+  fields: (Int32Array | null)[]
+  fieldVersions: number[]
   /** Totéž pro zaměstnance, ti smějí i rámem. */
   staffField: Int32Array | null
   staffFieldVersion: number
@@ -156,6 +163,8 @@ export interface Flight {
   loaded: number
   startTick: number
   gate: number
+  /** Nástup začal. */
+  open: boolean
 }
 
 export interface Departure {
@@ -202,6 +211,13 @@ export class World {
   chainOwner = new Int32Array(0)
   chainPos = new Int32Array(0)
 
+  /** Pole, kudy se má chodit jen v nouzi: místa obsluhy, výstupy a stanoviště nosičů. */
+  reserved = new Uint8Array(0)
+  /** Kdo na poli stojí nebo na něj vchází (číslo + 1). Každé pole pojme jednoho člověka. */
+  occupant = new Int32Array(0)
+  /** Kdo si pole vybral, aby na něm počkal na své věci (číslo + 1). */
+  claims = new Int32Array(0)
+
   people = new Pool<PersonKey>(PERSON_KEYS)
   boxes = new Pool<BoxKey>(BOX_KEYS)
   strays = 0
@@ -247,13 +263,23 @@ export class World {
     this.walkable = new Uint8Array(n)
     this.chainOwner = new Int32Array(n)
     this.chainPos = new Int32Array(n)
+    this.reserved = new Uint8Array(n)
+    this.occupant = new Int32Array(n)
+    this.claims = new Int32Array(n)
     for (let t = 0; t < n; t++) this.walkable[t] = t % this.width === this.wallX ? 0 : 1
     for (const o of this.objects.values()) {
       for (const t of o.tiles) { this.objectAt[t] = o.id; this.walkable[t] = 0 }
+      this.reserve(o)
       o.chain.forEach((t, k) => { this.chainOwner[t] = o.id; this.chainPos[t] = k })
     }
     this.staffWalkable = this.walkable.slice()
     for (const o of this.objects.values()) if (o.kind === 'frame') this.staffWalkable[o.tiles[0]] = 1
+  }
+
+  reserve(o: GameObject): void {
+    if (o.exit >= 0) this.reserved[o.exit] = 1
+    if (o.kind === 'returns') { if (o.spots.length > 0) this.reserved[o.spots[0]] = 1 }
+    else for (const t of o.spots) this.reserved[t] = 1
   }
 
   ofKind(kind: Kind): GameObject[] {

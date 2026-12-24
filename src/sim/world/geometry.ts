@@ -7,7 +7,7 @@ export const DY = [0, 1, 0, -1]
 export interface Footprint {
   w: number
   h: number
-  /** Pole objektu. U objektů šířky 1 jdou po směru pásu. */
+  /** Pole objektu po řadách ve směru pásu. První řada je nejdál od lidí a vede jí pás. */
   tiles: number[]
 }
 
@@ -33,15 +33,23 @@ export function distance(w: World, a: number, b: number): number {
 }
 
 /** Pole objektu, nebo null, když přesahuje mapu. */
-export function footprint(w: World, def: ObjectDef, x: number, y: number, rot: number): Footprint | null {
+export function footprint(w: World, def: ObjectDef, x: number, y: number, rot: number, flip = false): Footprint | null {
   const across = rot % 2 === 1
   const fw = across ? def.width : def.length
   const fh = across ? def.length : def.width
   if (!inMap(w, x, y) || !inMap(w, x + fw - 1, y + fh - 1)) return null
   const tiles: number[] = []
-  for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) tiles.push((y + j) * w.width + x + i)
-  if (rot >= 2) tiles.reverse()
+  for (let row = 0; row < def.width; row++) for (let u = 0; u < def.length; u++) {
+    const [i, j] = toMap(def.length, def.width, rot, flip, u + 0.5, row + 0.5)
+    tiles.push((y + Math.floor(j)) * w.width + x + Math.floor(i))
+  }
   return { w: fw, h: fh, tiles }
+}
+
+/** Místní bod objektu (`u` po směru, `v` od pásu k lidem) na posun od jeho rohu na mapě. */
+export function toMap(length: number, width: number, rot: number, flip: boolean, u: number, v: number): [number, number] {
+  if (flip) v = width - v
+  return rot === 0 ? [u, v] : rot === 1 ? [width - v, u] : rot === 2 ? [length - u, width - v] : [v, length - u]
 }
 
 /** Strana, ze které přistupují lidé: vpravo od směru, zrcadleně vlevo. */
@@ -54,7 +62,7 @@ export function accessTiles(w: World, kind: Kind, tiles: number[], rot: number, 
   const dir = kind === 'frame' ? (rot + 2) % 4 : accessDir(rot, flip)
   const own = new Set(tiles)
   const out: number[] = []
-  for (const t of tiles) {
+  for (const t of kind === 'frame' ? tiles.slice(0, 1) : tiles) {
     const n = step(w, t, dir)
     if (n >= 0 && !own.has(n)) out.push(n)
   }

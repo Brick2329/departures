@@ -3,7 +3,8 @@ import { extractBoxes, rebuildCells, rehomeStrays } from '../belts/cells.ts'
 import { airlines } from '../../data/airlines.ts'
 import { acceptContract, endContract, netWorth, refreshOffers } from '../economy/economy.ts'
 import { releaseGate } from '../flights/flights.ts'
-import { detachAll, nudgePeople, releaseUnusable } from '../people/people.ts'
+import { settle } from '../people/move.ts'
+import { detachAll, releaseUnusable, requeue } from '../people/people.ts'
 import type { GameObject, World } from '../state.ts'
 import { footprint, side, step } from './geometry.ts'
 import { expandMap, landPrice } from './expand.ts'
@@ -51,7 +52,7 @@ export function checkPlacement(
   if (def.zone === 'wall') {
     // Průchod vede z veřejné části do bezpečnostní a středem leží ve stěně.
     if (rot !== 0) return 'wrongZone'
-    if (side(w, fp.tiles[Math.floor(fp.tiles.length / 2)]) !== 0) return 'wrongZone'
+    if (side(w, fp.tiles[Math.floor(def.length / 2)]) !== 0) return 'wrongZone'
   } else {
     const s = side(w, fp.tiles[0])
     for (const t of fp.tiles) if (side(w, t) !== s || s === 0) return 'wrongZone'
@@ -73,10 +74,11 @@ export function checkPlacement(
   return null
 }
 
-function occupy(w: World, o: GameObject): void {
+export function occupy(w: World, o: GameObject): void {
   const def = w.data.objects[o.kind]
-  const fp = footprint(w, def, o.x, o.y, o.rot)!
+  const fp = footprint(w, def, o.x, o.y, o.rot, o.flip)!
   o.tiles = fp.tiles
+  o.length = def.length
   for (const t of o.tiles) w.objectAt[t] = o.id
   o.exit = o.kind === 'frame' || o.kind === 'entrance' ? step(w, o.tiles[0], o.rot) : -1
 }
@@ -91,7 +93,7 @@ function empty(w: World, o: GameObject): void {
 }
 
 /** Přepočítá vše, co závisí na rozložení mapy. */
-function rebuild(w: World): void {
+export function rebuild(w: World): void {
   w.version++
   w.byKind.clear()
   for (const o of w.objects.values()) {
@@ -110,7 +112,8 @@ function rebuild(w: World): void {
   rebuildWages(w)
   releaseUnusable(w)
   rehomeStrays(w)
-  nudgePeople(w)
+  settle(w)
+  requeue(w)
 }
 
 const WHOLE = new Set<string>(['slots', 'queue', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'loaderRange'])
@@ -157,11 +160,11 @@ export function execute(w: World, c: Command, free = w.sandbox): Result {
     const o: GameObject = {
       id: w.nextObjectId++, kind: c.kind, x: c.x, y: c.y, rot, flip: c.flip ?? false,
       airline: c.kind === 'counter' || c.kind === 'gate' ? defaultAirline(w, c.kind) : -1, filter: -1, filterOut: 0,
-      tiles: [], spots: [], chain: [], exit: -1, usable: false, cell: -1,
+      tiles: [], length: def.length, spots: [], chain: [], exit: -1, usable: false, cell: -1,
       slots: new Array<number>(def.slots).fill(-1),
       queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1, log: [], issue: null,
       trays: 0, porter: null, working: 0, blocked: 0,
-      field: null, fieldVersion: 0, staffField: null, staffFieldVersion: 0,
+      fields: [], fieldVersions: [], staffField: null, staffFieldVersion: 0,
     }
     w.objects.set(o.id, o)
     occupy(w, o)

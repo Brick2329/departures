@@ -165,7 +165,7 @@ export class Builder {
 
   private ghost(kind: Kind, x: number, y: number, rot: number, ignore = 0): Ghost | null {
     const w = this.mirror
-    const fp = footprint(w, w.data.objects[kind], x, y, rot)
+    const fp = footprint(w, w.data.objects[kind], x, y, rot, this.flip)
     if (!fp) return null
     const def = w.data.objects[kind]
     const people = def.slots > 0 || kind === 'gate' // nosič přijde k vratnému bodu odkudkoli

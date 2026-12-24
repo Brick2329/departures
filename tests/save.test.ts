@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { makeContract } from '../src/data/contracts.ts'
 import { basicLine, branchedLine } from '../src/data/layouts.ts'
 import type { Kind } from '../src/data/objects.ts'
 import { Rng } from '../src/sim/rng.ts'
-import { deserialize, SaveError, serialize } from '../src/sim/save.ts'
+import { deserialize, SAVE_VERSION, SaveError, serialize } from '../src/sim/save.ts'
 import { Sim } from '../src/sim/sim.ts'
 import { audit } from './helpers.ts'
 
@@ -47,10 +48,29 @@ test('hodina hry s načtením každých 10 minut dopadne stejně jako bez něj a
 
 test('poškozené, cizí a novější soubory odmítne', () => {
   const good = serialize(new Sim().world)
-  for (const bad of ['', 'ahoj', '{}', 'null', '[]', '{"format":"departures","version":1}', '{"format":"departures","version":1,"world":{}}', good.replace('"version":1', '"version":99'), good.slice(0, -50)]) {
+  for (const bad of ['', 'ahoj', '{}', 'null', '[]', '{"format":"departures","version":1}', '{"format":"departures","version":1,"world":{}}', good.replace(`"version":${SAVE_VERSION}`, '"version":99'), good.slice(0, -50)]) {
     expect(() => deserialize(bad)).toThrow(SaveError)
   }
   expect(deserialize(good).tick).toBe(0)
+})
+
+test.each(['basic', 'shared'])('hra z verze 1 se převede na širší stanice a běží dál (%s)', (name) => {
+  const text = readFileSync(new URL(`fixtures/save-v1-${name}.json`, import.meta.url), 'utf8')
+  const w = deserialize(text)
+  const old = (JSON.parse(text) as { world: { money: number; objects: { kind: Kind }[] } }).world
+  const sim = Sim.from(w)
+  for (const kind of ['counter', 'xray', 'frame'] as Kind[]) {
+    for (const o of w.ofKind(kind)) expect(o.tiles.length).toBe(2 * o.length)
+  }
+  // Co se na nové místo nevešlo, to se vrátilo v penězích.
+  const worth = (list: Iterable<{ kind: Kind }>) => [...list].reduce((sum, o) => sum + w.data.objects[o.kind].price, 0)
+  expect(w.money + worth(w.objects.values())).toBe(old.money + worth(old.objects))
+  expect(audit(sim)).toEqual([])
+  const before = w.stats.departed
+  for (let k = 0; k < 40; k++) { sim.step(200); expect(audit(sim)).toEqual([]) }
+  if (name === 'basic') expect(w.stats.departed).toBeGreaterThan(before)
+  const again = Sim.from(deserialize(serialize(w)))
+  expect(again.hash()).toBe(sim.hash())
 })
 
 test('hodnotu, kterou starší uložená hra nezná, doplní', () => {

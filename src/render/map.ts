@@ -51,11 +51,12 @@ export class MapLayer {
     for (const o of objects) {
       const b = bounds(o, data.map.width)
       this.boxes.set(o.id, { o, b })
-      drawObject(g, o.kind, o.rot, b)
+      const lane = boxOfTiles(o.tiles.slice(0, data.objects[o.kind].length), data.map.width)
+      drawObject(g, o.kind, o.rot, b, lane)
       drawAirline(g, o, b)
       if (!o.usable) g.rect(b.x + 3, b.y + 3, b.w - 6, b.h - 6).stroke({ color: COLORS.jam, width: 4 })
       // Pásové díly poznáš podle šipek, popisek by je zakryl.
-      if (!BELT_PARTS.includes(o.kind)) this.label(o.kind === 'gate' ? `Gate ${++gates}` : NAMES[o.kind], o.kind, b)
+      if (!BELT_PARTS.includes(o.kind)) this.label(o.kind === 'gate' ? `Gate ${++gates}` : NAMES[o.kind], o.kind, b, lane)
     }
   }
 
@@ -124,14 +125,17 @@ export class MapLayer {
     g.fill(COLORS.wall)
   }
 
-  private label(text: string, kind: Kind, b: Box): void {
+  private label(text: string, kind: Kind, b: Box, lane: Box): void {
     const s = new Sprite(labelTexture(text))
     const upright = b.h > b.w && kind !== 'gate'
     // Popisek leží na okraji objektu, prostředkem jezdí boxy.
     s.anchor.set(0.5)
     const room = (upright ? b.h : b.w) - 8
     s.scale.set(Math.min(kind === 'gate' ? 0.7 : kind === 'counter' ? 0.55 : 0.42, room / s.texture.width))
-    if (kind === 'gate' || kind === 'frame' || kind === 'entrance' || kind === 'counter' || kind === 'returns') {
+    if (kind === 'counter' || kind === 'xray') {
+      // Popisek patří do řady vedle pásu.
+      s.position.set(2 * (b.x + b.w / 2) - (lane.x + lane.w / 2), 2 * (b.y + b.h / 2) - (lane.y + lane.h / 2))
+    } else if (kind === 'gate' || kind === 'frame' || kind === 'entrance' || kind === 'returns') {
       s.position.set(b.x + b.w / 2, b.y + b.h / 2 - (kind === 'frame' || kind === 'entrance' || kind === 'returns' ? 16 : 0))
     } else if (upright) s.position.set(b.x + 9, b.y + b.h / 2)
     else s.position.set(b.x + b.w / 2, b.y + 9)
@@ -154,6 +158,12 @@ export function bounds(o: { x: number; y: number; tiles: number[] }, width: numb
     bottom = Math.max(bottom, Math.floor(t / width))
   }
   return { x: o.x * TILE, y: o.y * TILE, w: (right - o.x + 1) * TILE, h: (bottom - o.y + 1) * TILE }
+}
+
+function boxOfTiles(tiles: number[], width: number): Box {
+  const xs = tiles.map((t) => t % width)
+  const ys = tiles.map((t) => Math.floor(t / width))
+  return bounds({ x: Math.min(...xs), y: Math.min(...ys), tiles }, width)
 }
 
 /** Šipka ve směru `dir` se středem v bodě. */
@@ -197,7 +207,8 @@ export function landRect(data: GameData, dir: number): Box {
   return { x: b[0] * TILE, y: b[1] * TILE, w: b[2] * TILE, h: b[3] * TILE }
 }
 
-function drawObject(g: Graphics, kind: Kind, rot: number, b: Box): void {
+/** `lane` je řada polí, kterou vede pás nebo průchod. */
+function drawObject(g: Graphics, kind: Kind, rot: number, b: Box, lane: Box): void {
   const cx = b.x + b.w / 2
   const cy = b.y + b.h / 2
   if (BELT_PARTS.includes(kind)) {
@@ -214,13 +225,15 @@ function drawObject(g: Graphics, kind: Kind, rot: number, b: Box): void {
     return
   }
   g.roundRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4, 6).fill(COLORS.object).stroke({ color: COLORS.edge, width: 2 })
-  if (kind === 'xray' || kind === 'deposit' || kind === 'reclaim' || kind === 'tunnel' || kind === 'loader') {
-    if (rot % 2 === 0) g.rect(b.x + 2, cy - 14, b.w - 4, 32)
-    else g.rect(cx - 14, b.y + 2, 32, b.h - 4)
+  const lx = lane.x + lane.w / 2
+  const ly = lane.y + lane.h / 2
+  if (kind === 'counter' || kind === 'xray' || kind === 'deposit' || kind === 'reclaim' || kind === 'tunnel' || kind === 'loader') {
+    if (rot % 2 === 0) g.rect(lane.x + 2, ly - 14, lane.w - 4, 32)
+    else g.rect(lx - 14, lane.y + 2, 32, lane.h - 4)
     g.fill(COLORS.belt)
     const at = kind === 'reclaim' || kind === 'loader' ? -1 : 1
-    chevron(g, cx + DX[rot] * at * (b.w / 2 - 16), cy + DY[rot] * at * (b.h / 2 - 16), rot, 8, COLORS.arrow)
+    chevron(g, lx + DX[rot] * at * (lane.w / 2 - 16), ly + DY[rot] * at * (lane.h / 2 - 16), rot, 8, COLORS.arrow)
   } else if (kind === 'entrance' || kind === 'frame') {
-    chevron(g, cx, cy + 12, rot, 9, COLORS.text)
+    chevron(g, lx, ly + 12, rot, 9, COLORS.text)
   }
 }

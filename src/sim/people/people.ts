@@ -1,27 +1,21 @@
 import { leads } from '../belts/cells.ts'
 import type { Kind } from '../../data/objects.ts'
 import { collect, finishPacking } from '../stations/reclaim.ts'
+import { pathIn, pathLength } from '../../data/gate.ts'
+import { finishBoarding } from '../flights/flights.ts'
 import { finishService } from '../stations/stations.ts'
 import { takeTrays } from '../trays/trays.ts'
 import { boxOf, Item, itemBit, Loc, Problem, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
-import { fieldOf, nextTile } from '../world/flow.ts'
-import { distance, side } from '../world/geometry.ts'
+import { entryPos, ENTRIES, fieldOf } from '../world/flow.ts'
+import { gateLocal } from '../world/gateroom.ts'
+import { distance } from '../world/geometry.ts'
+import { approach, claimPlace, follow, glide, unclaim, vacate } from './move.ts'
 
 /** Jak často zkouší čekající cestující znovu najít další stanici (v ticích). */
 const RETRY = 5
+/** Odkud už jde rovnou na své místo (pole). */
+const NEAR = 6
 const STAGE_KIND: Kind[] = ['counter', 'deposit', 'frame', 'reclaim', 'gate']
-
-/** Plynulý přesun na jiné pole. */
-export function glide(w: World, i: number, to: number, ticks = 0): void {
-  const p = w.people.f
-  const from = p.tile[i]
-  if (from === to) { p.to[i] = to; return }
-  const dx = Math.abs((from % w.width) - (to % w.width))
-  const dy = Math.abs(Math.floor(from / w.width) - Math.floor(to / w.width))
-  p.to[i] = to
-  p.prog[i] = 0
-  p.dur[i] = ticks || Math.max(1, Math.round(Math.hypot(dx, dy) * toTicks(1 / w.data.walkSpeed)))
-}
 
 export function updatePeople(w: World): void {
   const p = w.people.f
@@ -30,17 +24,22 @@ export function updatePeople(w: World): void {
     if (p.to[i] !== p.tile[i]) {
       if (++p.prog[i] < p.dur[i]) continue
       p.tile[i] = p.to[i]
+      p.side[i] = 0
     }
+    if (p.ghost[i] && w.occupant[p.tile[i]] === 0) { w.occupant[p.tile[i]] = i + 1; p.ghost[i] = 0 }
     switch (p.state[i]) {
       case State.CHOOSE:
         if ((w.tick + i) % RETRY === 0) choose(w, i)
+        if (p.state[i] === State.CHOOSE) moveUp(w, i)
         break
       case State.WALK: case State.RECLAIM_WALK: case State.GATE_WALK:
         walk(w, i)
         break
-      case State.TO_SLOT:
-        beginService(w, i)
+      case State.TO_SLOT: {
+        const o = w.objects.get(p.station[i])!
+        if (approach(w, i, spotOf(o, p.slot[i]))) beginService(w, i)
         break
+      }
       case State.WAIT_TRAYS:
         if ((w.tick + i) % RETRY === 0) beginService(w, i)
         break
@@ -53,17 +52,45 @@ export function updatePeople(w: World): void {
       case State.RECLAIM_WAIT:
         collect(w, i)
         break
-      case State.PACK:
-        if (--p.timer[i] <= 0) finishPacking(w, i)
+      case State.PACK: {
+        const o = w.objects.get(p.station[i])!
+        if (approach(w, i, spotOf(o, o.slots.indexOf(i))) && --p.timer[i] <= 0) finishPacking(w, i)
+        break
+      }
+      case State.BOARD:
+        if (++p.prog[i] >= p.dur[i]) finishBoarding(w, i)
         break
     }
   }
+}
+
+/** Kde stojí ten, koho stanice obsluhuje na daném místě. */
+export function spotOf(o: GameObject, slot: number): number {
+  return o.spots[Math.max(0, slot) % o.spots.length]
+}
+
+/** Kdo čeká u vstupu, postoupí od dveří dál, aby mohli přijít další. */
+function moveUp(w: World, i: number): void {
+  const p = w.people.f
+  const o = w.objects.get(p.station[i])
+  const tile = p.tile[i]
+  if (!o) {
+    // Bez cíle nesmí stát nikomu ve frontě ani v cestě k obsluze.
+    if (p.goal[i] > 0) { if (approach(w, i, p.goal[i] - 1)) unclaim(w, i) }
+    else if ((w.chainOwner[tile] || w.reserved[tile]) && (w.tick + i) % RETRY === 0) claimPlace(w, i, [], [tile])
+    return
+  }
+  if (o.kind !== 'entrance' || w.chainOwner[p.tile[i]] !== o.id) return
+  const next = o.chain[w.chainPos[p.tile[i]] + 1]
+  if (next !== undefined && w.occupant[next] === 0) glide(w, i, next)
 }
 
 function beginService(w: World, i: number): void {
   const p = w.people.f
   const o = w.objects.get(p.station[i])!
   const ticks = toTicks(w.data.objects[o.kind].seconds)
+  // Za rámem musí být kam vyjít.
+  if (o.kind === 'frame' && w.occupant[o.exit] !== 0 && ++p.wait[i] < 200) return
   if (o.kind === 'deposit' && !takeTrays(w, i, o)) {
     p.state[i] = State.WAIT_TRAYS
     p.problem[i] = Problem.NO_TRAYS
@@ -148,7 +175,7 @@ export function choose(w: World, i: number): void {
     if (cost < bestCost) { best = o; bestCost = cost }
   }
   if (best) {
-    if (kind === 'reclaim') setOff(w, i, zoneWithBox(w, i) ?? best, State.RECLAIM_WALK)
+    if (kind === 'reclaim') headForReclaim(w, i, zoneWithBox(w, i) ?? best)
     else { setOff(w, i, best, State.WALK); best.inbound++ }
   } else if (!reachable) {
     p.problem[i] = unlinked ? unlinked : !exists ? Problem.NO_STATION : Problem.NO_PATH
@@ -168,9 +195,18 @@ export function zoneWithBox(w: World, i: number): GameObject | null {
 }
 
 function setOff(w: World, i: number, o: GameObject, state: number): void {
+  const p = w.people.f
   leave(w, i)
-  w.people.f.station[i] = o.id
-  w.people.f.state[i] = state
+  p.station[i] = o.id
+  p.state[i] = state
+  p.chain[i] = 0
+  p.wait[i] = p.via[i] = 0
+}
+
+/** Jde k vyzvednutí a rovnou si zabere místo, kde počká na své věci. */
+export function headForReclaim(w: World, i: number, o: GameObject): void {
+  setOff(w, i, o, State.RECLAIM_WALK)
+  claimPlace(w, i, o.chain, o.spots)
 }
 
 /** Uvolní místo v předchozí stanici. */
@@ -181,6 +217,7 @@ export function leave(w: World, i: number): void {
   else if (o && p.slot[i] >= 0) o.slots[p.slot[i]] = -1
   p.slot[i] = -1
   p.station[i] = -1
+  unclaim(w, i)
 }
 
 function walk(w: World, i: number): void {
@@ -191,28 +228,77 @@ function walk(w: World, i: number): void {
 
   if (state === State.RECLAIM_WALK && w.tick % RETRY === 0) {
     const zone = zoneWithBox(w, i)
-    if (zone && zone !== o && !holdsBox(w, i, o)) { p.station[i] = zone.id; return }
+    if (zone && zone !== o && !holdsBox(w, i, o)) { headForReclaim(w, i, zone); return }
+  }
+  if (state === State.RECLAIM_WALK) {
+    const place = p.goal[i] > 0 ? p.goal[i] - 1 : claimPlace(w, i, o.chain, o.spots)
+    const field = fieldOf(w, o)
+    if (place < 0 ? field[tile] <= 1 : tile === place) p.state[i] = State.RECLAIM_WAIT
+    else if (field[tile] < 0) detach(w, i)
+    else if (place >= 0 && distance(w, tile, place) <= NEAR) approach(w, i, place)
+    // Podél řady dojde co nejblíž, i když jeho místo leží stranou.
+    else if (!follow(w, i, field) && place >= 0) approach(w, i, place)
+    return
   }
 
-  const field = fieldOf(w, o)
-  if (field[tile] === 0 || (state !== State.GATE_WALK && w.chainOwner[tile] === o.id)) {
-    if (state === State.WALK) {
-      o.inbound--
-      o.queue.push(i)
-      p.state[i] = State.QUEUE
-      p.chain[i] = -1
-    } else if (state === State.RECLAIM_WALK) {
-      p.state[i] = State.RECLAIM_WAIT
-    } else {
+  if (state === State.WALK) while (p.chain[i] < ENTRIES - 1 && entryPos(o, p.chain[i]) < queueEnd(w, o)) p.chain[i]++
+  const field = fieldOf(w, o, state === State.WALK ? p.chain[i] : 0)
+  if (field[tile] === 0 || (state === State.WALK && w.chainOwner[tile] === o.id)) {
+    if (state === State.WALK) join(w, i, o)
+    else {
       o.queue.push(i)
       p.state[i] = State.GATE_WAIT
-      glide(w, i, o.tiles[i % o.tiles.length])
+      let seat = o.slots.indexOf(-1)
+      if (seat < 0) seat = o.slots.length
+      o.slots[seat] = i
+      p.slot[i] = seat
+      vacate(w, i)
+      const path = pathIn(gateLocal(w, o, tile)[0], seat)
+      p.to[i] = o.tiles[0]
+      p.prog[i] = 0
+      p.dur[i] = Math.max(1, Math.round(pathLength(path) * toTicks(1 / w.data.walkSpeed)))
     }
     return
   }
-  const next = nextTile(w, field, tile)
-  if (next >= 0) glide(w, i, next)
-  else detach(w, i)
+  if (!follow(w, i, field)) detach(w, i)
+}
+
+/** První místo za posledním čekajícím. */
+function queueEnd(w: World, o: GameObject): number {
+  const last = o.queue.length > 0 ? w.people.f.to[o.queue[o.queue.length - 1]] : -1
+  return last >= 0 && w.chainOwner[last] === o.id ? w.chainPos[last] + 1 : 0
+}
+
+/** Kolikátý ve frontě stojí podle svého pole, -1 = mimo frontu. */
+export function placeInQueue(w: World, o: GameObject, i: number): number {
+  const t = w.people.f.to[i]
+  return w.chainOwner[t] === o.id ? w.chainPos[t] : -1
+}
+
+/** Zařadí se podle toho, kde stojí. Pořadí ve frontě tak vždy odpovídá tomu, co je vidět. */
+function join(w: World, i: number, o: GameObject): void {
+  o.inbound--
+  w.people.f.state[i] = State.QUEUE
+  const place = placeInQueue(w, o, i)
+  let k = o.queue.length
+  while (k > 0 && placeInQueue(w, o, o.queue[k - 1]) > place) k--
+  o.queue.splice(k, 0, i)
+}
+
+/** Po změně mapy si lidé, kterým se fronta pohnula pod nohama, dojdou na její konec znovu. */
+export function requeue(w: World): void {
+  const p = w.people.f
+  for (const o of w.objects.values()) {
+    if (o.queue.length === 0 || o.kind === 'gate') continue
+    const old = o.queue
+    o.queue = []
+    for (const i of old) {
+      if (o.chain.length === 0 ? o.spots.includes(p.to[i]) : placeInQueue(w, o, i) >= 0) { o.inbound++; join(w, i, o); continue }
+      p.state[i] = State.WALK
+      p.chain[i] = 0
+      o.inbound++
+    }
+  }
 }
 
 function holdsBox(w: World, i: number, o: GameObject): boolean {
@@ -238,7 +324,7 @@ export function detach(w: World, i: number): void {
       if (s >= 0) o.slots[s] = -1
     }
     // Přerušený průchod rámem začne znovu na veřejné straně.
-    if (o.kind === 'frame' && state === State.SERVE) p.to[i] = p.tile[i]
+    if (o.kind === 'frame' && state === State.SERVE) glide(w, i, p.tile[i])
   }
   if (state === State.UNLOAD) p.stage[i]++
   // Nedokončené vykládání začne znovu, prázdné boxy se vrátí do skladu.
@@ -262,29 +348,14 @@ export function releaseUnusable(w: World): void {
   const p = w.people.f
   for (let i = 0; i < w.people.hi; i++) {
     if (!p.alive[i]) continue
-    p.chain[i] = -1
+    p.chain[i] = 0
     const o = w.objects.get(p.station[i])
     if (!o || o.usable) continue
     const s = p.state[i]
     // Hotový cestující místo opustí sám, nastupující už je v gatu.
-    if (s === State.CHOOSE || s === State.UNLOAD || s === State.GATE_WAIT) continue
+    if (s === State.CHOOSE || s === State.UNLOAD || s === State.GATE_WAIT || s === State.BOARD) continue
     detach(w, i)
   }
   for (const o of w.ofKind('reclaim')) if (!o.usable) o.slots.fill(-1)
 }
 
-/** Lidi, kterým někdo postavil objekt pod nohama, posune na nejbližší volné pole. */
-export function nudgePeople(w: World): void {
-  const p = w.people.f
-  for (let i = 0; i < w.people.hi; i++) {
-    if (!p.alive[i] || p.state[i] === State.GATE_WAIT || w.walkable[p.to[i]]) continue
-    let best = -1
-    let bestDist = Infinity
-    for (let t = 0; t < w.walkable.length; t++) {
-      if (!w.walkable[t] || side(w, t) !== side(w, p.to[i])) continue
-      const d = distance(w, t, p.to[i])
-      if (d < bestDist) { best = t; bestDist = d }
-    }
-    if (best >= 0) { p.tile[i] = best; p.to[i] = best }
-  }
-}

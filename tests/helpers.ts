@@ -50,6 +50,15 @@ export function audit(sim: Sim): string[] {
       if (b.loc[box] === Loc.ZONE) check(ref?.kind === 'reclaim', `box ${box} není ve vyzvednutí`)
     }
   }
+  // Každé pole pojme jednoho člověka. Kdo se protáhl kolem jiného, má příznak.
+  const standing = new Map<number, number>()
+  for (let i = 0; i < w.people.hi; i++) {
+    if (!p.alive[i] || p.state[i] === State.GATE_WAIT || p.state[i] === State.BOARD || p.ghost[i]) continue
+    check(!standing.has(p.to[i]), `na poli ${p.to[i]} stojí ${i} i ${standing.get(p.to[i])}`)
+    check(w.occupant[p.to[i]] === i + 1, `pole ${p.to[i]} neví o člověku ${i}`)
+    standing.set(p.to[i], i)
+  }
+  check(w.occupant.reduce((n, v) => n + (v ? 1 : 0), 0) === standing.size, 'nesedí obsazená pole')
   // Kufry existují, dokud je nakládka nepředá letu.
   let bags = 0
   for (let i = 0; i < w.boxes.hi; i++) {

@@ -1,5 +1,8 @@
 import type { Contract } from '../../data/contracts.ts'
+import { pathLength, pathOut } from '../../data/gate.ts'
 import { payFlight } from '../economy/economy.ts'
+import { glide } from '../people/move.ts'
+import { leave } from '../people/people.ts'
 import { Item, Loc, record, Stage, State, toTicks, type Flight, type GameObject, type World } from '../state.ts'
 
 /** Čísla majitelů kufrů začínají tady, aby se nepletla s čísly cestujících. */
@@ -31,7 +34,7 @@ function announce(w: World, g: GameObject): void {
   const f: Flight = {
     id: w.nextFlightId++, contract: c.id, airline: c.airline, reward: c.reward, bagShare: c.bagShare,
     boxesMin: c.boxesMin, boxesMax: c.boxesMax, total: c.passengers,
-    spawned: 0, boarded: 0, bags: 0, loaded: 0, startTick: w.tick, gate: g.id,
+    spawned: 0, boarded: 0, bags: 0, loaded: 0, startTick: w.tick, gate: g.id, open: false,
   }
   w.flights.set(f.id, f)
   g.flight = f.id
@@ -48,14 +51,15 @@ function spawn(w: World, f: Flight): boolean {
   const room = w.data.objects.entrance.queue
   for (let k = 0; k < entrances.length; k++) {
     const e = entrances[(w.nextEntrance + k) % entrances.length]
-    if (!e.usable || e.inbound >= room) continue
+    if (!e.usable || w.occupant[e.exit] !== 0 || e.inbound >= Math.min(room, e.chain.length)) continue
     w.nextEntrance = (w.nextEntrance + k + 1) % entrances.length
     const i = w.people.add()
     const p = w.people.f
     p.stage[i] = Stage.COUNTER
     p.state[i] = State.CHOOSE
-    p.tile[i] = e.exit
-    p.to[i] = e.exit
+    // Vyjde z dveří.
+    p.tile[i] = p.to[i] = e.tiles[0]
+    glide(w, i, e.exit)
     p.station[i] = e.id
     p.slot[i] = -1
     p.flight[i] = f.id
@@ -96,13 +100,18 @@ function addItem(w: World, f: Flight, kind: number, owner: number): number {
 function board(w: World, g: GameObject): void {
   const f = w.flights.get(g.flight)!
   if (g.timer > 0) g.timer--
-  if (g.queue.length > 0 && g.timer === 0 && w.people.f.to[g.queue[0]] === w.people.f.tile[g.queue[0]]) {
-    w.people.remove(g.queue.shift()!)
-    f.boarded++
-    w.stats.boarded++
-    record(g.log, w.tick)
-    record(w.log, w.tick)
-    g.timer = toTicks(w.data.objects.gate.seconds)
+  // Nástup začne, až se sejde většina letu. Do té doby lidé sedí v čekárně.
+  if (!f.open && f.boarded + g.queue.length >= Math.ceil(f.total * w.data.boardingShare)) f.open = true
+  if (f.open && g.timer === 0) {
+    const p = w.people.f
+    const next = g.queue.findIndex((i) => p.to[i] === p.tile[i])
+    if (next >= 0) {
+      const i = g.queue.splice(next, 1)[0]
+      p.state[i] = State.BOARD
+      p.prog[i] = 0
+      p.dur[i] = Math.max(1, Math.round(pathLength(pathOut(p.slot[i])) * toTicks(1 / w.data.walkSpeed)))
+      g.timer = toTicks(w.data.objects.gate.seconds)
+    }
   }
   if (f.boarded === f.total && f.loaded === f.bags) {
     payFlight(w, f)
@@ -111,6 +120,18 @@ function board(w: World, g: GameObject): void {
     g.flight = -1
     g.timer = toTicks(w.data.turnaround)
   }
+}
+
+/** Cestující prošel nástupními dveřmi a opustil letiště. */
+export function finishBoarding(w: World, i: number): void {
+  const p = w.people.f
+  const g = w.objects.get(p.station[i])!
+  w.flights.get(p.flight[i])!.boarded++
+  leave(w, i)
+  w.people.remove(i)
+  w.stats.boarded++
+  record(g.log, w.tick)
+  record(w.log, w.tick)
 }
 
 /** Zbouraný gate pustí svůj let, ten počká na jiný. */

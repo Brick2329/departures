@@ -1,13 +1,24 @@
 import type { Contract } from '../data/contracts.ts'
 import { gameData, type GameData } from '../data/game.ts'
 import { makeFields, type PoolDump } from './pool.ts'
+import { rebuild } from './world/build.ts'
+import { restoreOccupancy } from './people/move.ts'
+import { widenStations } from './world/upgrade.ts'
 import { CELL_KEYS, World, type Flight, type GameObject } from './state.ts'
 
 /** Zvyš s každou změnou formátu a přidej převod do `MIGRATIONS`. */
-export const SAVE_VERSION = 1
+export const SAVE_VERSION = 3
 
 /** Převod z verze (klíč) na následující. */
-const MIGRATIONS: Record<number, (world: Record<string, unknown>) => void> = {}
+const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
+  // Verze 2: širší přepážka, rentgen a rám, čekárna v gatu. Objekty přestaví `widenStations`.
+  1: (s) => {
+    for (const o of s.objects) o.length = s.data.objects[o.kind].length
+    for (const f of s.flights) f.open = false
+  },
+  // Verze 3: každé pole pojme jednoho člověka a fronty nepřehradí průchod. Rozmístí je `rebuild`.
+  2: () => {},
+}
 
 /** Čísla a příznaky, které se ukládají beze změny. */
 const SCALARS = [
@@ -45,7 +56,7 @@ export function serialize(w: World): string {
   const world = {
     data: w.data, sandbox: w.sandbox, rng: w.rng.state, contracts: w.contracts, offers: w.offers,
     // Flow fieldy se dopočítají, neukládají se.
-    objects: [...w.objects.values()].map((o) => ({ ...o, field: null, fieldVersion: 0, staffField: null, staffFieldVersion: 0 })),
+    objects: [...w.objects.values()].map((o) => ({ ...o, fields: [] as GameObject['fields'], fieldVersions: [] as number[], staffField: null, staffFieldVersion: 0 })),
     people: w.people.dump(), boxes: w.boxes.dump(),
     cells: { count: w.cellCount, order: w.cellOrder, fields },
     flights: [...w.flights.values()], stats: w.stats, log: w.log,
@@ -68,8 +79,11 @@ export function deserialize(text: string): World {
   }
   if (file.version > SAVE_VERSION) throw new SaveError('Hra je uložená v novější verzi.')
   try {
-    for (let v = file.version; v < SAVE_VERSION; v++) MIGRATIONS[v](file.world as unknown as Record<string, unknown>)
-    return restore(file.world)
+    for (let v = file.version; v < SAVE_VERSION; v++) MIGRATIONS[v](file.world)
+    const w = restore(file.world)
+    if (file.version < 2) widenStations(w)
+    else if (file.version < 3) rebuild(w)
+    return w
   } catch {
     throw new SaveError('Uložená hra je poškozená.')
   }
@@ -90,6 +104,8 @@ function restore(s: SavedWorld): World {
   for (const k of SCALARS) (w as unknown as Record<string, unknown>)[k] = s[k]
   for (const o of s.objects) {
     if (!data.objects[o.kind] || o.tiles.some((t) => !(t >= 0 && t < width * height))) throw new Error('object')
+    o.fields = []
+    o.fieldVersions = []
     w.objects.set(o.id, o)
     const list = w.byKind.get(o.kind)
     if (list) list.push(o)
@@ -105,6 +121,7 @@ function restore(s: SavedWorld): World {
   w.stats = s.stats
   w.log = s.log
   w.resizeMaps()
+  restoreOccupancy(w)
   return w
 }
 

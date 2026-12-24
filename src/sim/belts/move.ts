@@ -61,9 +61,13 @@ export function moveBelts(w: World): void {
     }
     if (item < 0) continue
 
+    let start = 0
     if (src === LOCAL) {
-      w.objects.get(c.obj[i])!.pending.shift()
+      const o = w.objects.get(c.obj[i])!
+      o.pending.shift()
       c.from[i] = c.dir[i]
+      // Kufr už leží uprostřed váhy.
+      if (o.kind === 'counter') start = Math.floor(ticks[0] / 2)
     } else {
       c.item[src] = -1
       if (c.slow[src]) {
@@ -75,7 +79,7 @@ export function moveBelts(w: World): void {
       c.from[i] = direction(w, c.tile[src], c.tile[i])
     }
     c.item[i] = item
-    c.prog[i] = 0
+    c.prog[i] = start
     b.loc[item] = Loc.BELT
     b.ref[item] = i
   }

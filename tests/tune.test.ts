@@ -65,9 +65,9 @@ test('chybějící rám je vidět v příčinách i ve snímku', () => {
 test('průtok počítá jen poslední minutu', () => {
   const sim = new Sim()
   sim.build(basicLine)
-  runUntil(sim, () => sim.world.stats.departed === 1, 20_000)
+  runUntil(sim, () => sim.world.stats.departed === 2, 20_000)
   const w = sim.world
   expect(perMinute(w.log, w.tick)).toBeGreaterThan(1)
-  expect(perMinute(w.log, w.tick)).toBeLessThan(12)
+  expect(perMinute(w.log, w.tick)).toBeLessThan(24)
   expect(perMinute(w.log, w.tick + 1200)).toBe(0)
 })

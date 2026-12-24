@@ -1,4 +1,5 @@
-import { advance, glide, zoneWithBox } from '../people/people.ts'
+import { approach, unclaim } from '../people/move.ts'
+import { advance, headForReclaim, spotOf, zoneWithBox } from '../people/people.ts'
 import { boxOf, Loc, record, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
 
 function complete(w: World, i: number): boolean {
@@ -66,7 +67,8 @@ export function collect(w: World, i: number): void {
       if (slot < 0) { o.wantSlot++; return }
       o.slots[slot] = i
     }
-    glide(w, i, o.spots[slot % o.spots.length])
+    unclaim(w, i)
+    p.wait[i] = 0
     p.state[i] = State.PACK
     p.timer[i] = toTicks(w.data.objects.reclaim.seconds)
     return
@@ -74,12 +76,10 @@ export function collect(w: World, i: number): void {
   const other = zoneWithBox(w, i)
   if (other) {
     if (slot >= 0) o.slots[slot] = -1
-    p.station[i] = other.id
-    p.state[i] = State.RECLAIM_WALK
+    headForReclaim(w, i, other)
     return
   }
-  if (slot >= 0) glide(w, i, o.spots[slot % o.spots.length])
-  else if (o.chain.length > 0) glide(w, i, o.chain[i % o.chain.length])
+  if (slot >= 0) { unclaim(w, i); approach(w, i, spotOf(o, slot)) }
 }
 
 export function finishPacking(w: World, i: number): void {

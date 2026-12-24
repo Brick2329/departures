@@ -27,11 +27,11 @@ describe('umístění', () => {
     const r = place(sim, 'counter', 2, 2)
     if (!r.ok) throw new Error()
     const o = sim.world.objects.get(r.id)!
-    expect(o.tiles).toEqual([42, 43])
+    expect(o.tiles).toEqual([42, 43, 62, 63])
     sim.execute({ type: 'rotate', id: r.id })
-    expect(o.tiles).toEqual([42, 62])
+    expect(o.tiles).toEqual([43, 63, 42, 62])
     sim.execute({ type: 'rotate', id: r.id })
-    expect(o.tiles).toEqual([43, 42])
+    expect(o.tiles).toEqual([63, 62, 43, 42])
   })
 
   test('neplatný přesun nic nezmění', () => {

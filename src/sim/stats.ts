@@ -29,7 +29,7 @@ export function updateStats(w: World): void {
     if (o.kind === 'returns') {
       working = o.porter && o.porter.state !== PorterState.IDLE ? 1 : 0
     } else if (o.kind === 'gate') {
-      working = o.queue.length > 0 ? 1 : 0
+      working = o.flight >= 0 && o.timer > 0 ? 1 : 0
     } else if (o.slots.length > 0) {
       for (const i of o.slots) {
         if (i < 0) continue

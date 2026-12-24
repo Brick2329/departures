@@ -9,6 +9,8 @@ export interface GameData {
   arrivalWindow: number
   /** Pauza mezi odletem a ohlášením dalšího letu (s). */
   turnaround: number
+  /** Jaká část cestujících musí být v čekárně, než začne nástup (0–1). */
+  boardingShare: number
   /** Kolik boxů má hráč na začátku. */
   traysStart: number
   /** Kolik boxů se vejde k jednomu vratnému bodu. */
@@ -40,6 +42,7 @@ export const gameData: GameData = {
   walkSpeed: 2,
   arrivalWindow: 60,
   turnaround: 5,
+  boardingShare: 0.6,
   traysStart: 20,
   returnCapacity: 20,
   returnRange: 6,

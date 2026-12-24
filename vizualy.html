@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Departures – návrh vizuálů</title>
+  </head>
+  <body>
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <filter id="deutan"><feColorMatrix values="0.367 0.861 -0.228 0 0  0.280 0.673 0.047 0 0  -0.012 0.043 0.969 0 0  0 0 0 1 0" /></filter>
+      <filter id="protan"><feColorMatrix values="0.152 1.053 -0.205 0 0  0.115 0.786 0.099 0 0  -0.004 -0.048 1.052 0 0  0 0 0 1 0" /></filter>
+      <filter id="gray"><feColorMatrix type="saturate" values="0" /></filter>
+    </svg>
+    <header id="bar">
+      <h1>Departures – návrh vizuálů</h1>
+      <div id="airlines" class="group" role="group" aria-label="Společnost"></div>
+      <div id="sight" class="group" role="group" aria-label="Barvocit"></div>
+    </header>
+    <main>
+      <section>
+        <h2>Živá ukázka</h2>
+        <p>Skutečná simulace dvou společností, jen nakreslená izometricky. Základní přiblížení je herní velikost.</p>
+        <div id="zoom" class="group"></div>
+        <div class="scroll"><canvas id="live"></canvas></div>
+      </section>
+      <section>
+        <h2>Cestující</h2>
+        <p>Dvanáct podob. Společnost poznáš podle barvy velkého kusu oblečení.</p>
+        <div id="people" class="cards small"></div>
+        <h3>Všechny podoby ve všech barvách, herní velikost</h3>
+        <div class="scroll" id="crowd"></div>
+        <h3>Oddálené na polovinu</h3>
+        <div class="scroll" id="far"></div>
+      </section>
+      <section>
+        <h2>Personál a stavy</h2>
+        <p>Celý personál má stejnou šedou uniformu bez ohledu na společnost.</p>
+        <div id="staff" class="cards small"></div>
+      </section>
+      <section>
+        <h2>Zavazadla a boxy</h2>
+        <p>Příruční zavazadla mají přirozené barvy, společnost poznáš podle barevného pruhu. Odbavené kufry jsou celé v barvě společnosti.</p>
+        <div id="bags" class="cards small"></div>
+        <h3>Ve všech barvách, herní velikost</h3>
+        <div class="scroll" id="bagrow"></div>
+      </section>
+      <section>
+        <h2>Objekty</h2>
+        <p>Velký obrázek je dvojnásobek herní velikosti, pod ním jsou všechna čtyři otočení v herní velikosti.</p>
+        <div id="objects" class="cards"></div>
+        <h3>Stanice společností</h3>
+        <div class="scroll" id="branded"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/visuals/main.ts"></script>
+  </body>
+</html>

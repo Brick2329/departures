@@ -1,6 +1,6 @@
 import { makeFields } from '../pool.ts'
 import { BAG_MASK, CELL_KEYS, Item, itemBit, Loc, TRAY_MASK, type GameObject, type World } from '../state.ts'
-import { distance, step } from '../world/geometry.ts'
+import { accessDir, distance, step } from '../world/geometry.ts'
 
 /** Místo vstupní buňky: věci vyložené přímo ve stanici. */
 export const LOCAL = -2
@@ -9,9 +9,15 @@ export function cellsOf(o: GameObject): number {
   switch (o.kind) {
     case 'belt': case 'merger': case 'splitter': return 1
     case 'crossing': return 2 // vodorovný a svislý pruh
-    case 'xray': case 'deposit': case 'reclaim': case 'counter': case 'tunnel': case 'loader': return o.tiles.length
+    case 'xray': case 'deposit': case 'reclaim': case 'tunnel': case 'loader': return o.length
+    case 'counter': return o.length + 1 // poslední je váha vedle pásu
     default: return 0
   }
+}
+
+/** Buňka, ze které věci objekt opouštějí. */
+function exitCell(o: GameObject): number {
+  return o.cell + (o.kind === 'counter' ? o.length : cellsOf(o)) - 1
 }
 
 /** Které věci objekt vůbec přijme. Nakládka bere jen kufry společnosti svého gatu. */
@@ -56,8 +62,9 @@ export function rebuildCells(w: World): void {
     for (let k = 0; k < n; k++) {
       const i = base + k
       c.obj[i] = o.id
-      c.tile[i] = o.kind === 'crossing' ? o.tiles[0] : o.tiles[k]
-      c.dir[i] = o.kind === 'crossing' ? -1 : o.rot
+      const scale = o.kind === 'counter' && k === o.length
+      c.tile[i] = o.kind === 'crossing' ? o.tiles[0] : scale ? o.tiles[o.tiles.length - 1] : o.tiles[k]
+      c.dir[i] = o.kind === 'crossing' ? -1 : scale ? (accessDir(o.rot, o.flip) + 2) % 4 : o.rot
       c.slow[i] = o.kind === 'xray' && k === 1 ? 1 : o.kind === 'tunnel' && k === n - 1 ? 2 : o.kind === 'loader' && k === n - 1 ? 3 : 0
       c.takes[i] = takes(o)
       c.split[i] = o.kind === 'splitter' ? 1 : 0
@@ -145,9 +152,10 @@ function link(w: World): void {
       for (let k = 0; k < 2; k++) if (c.item[o.cell + k] >= 0) propose(o.cell + k, c.dir[o.cell + k], 0)
       continue
     }
-    const last = o.cell + cellsOf(o) - 1
+    const last = exitCell(o)
     for (let i = o.cell; i < last; i++) connect(i, i + 1, 0)
-    if (o.kind === 'deposit' || o.kind === 'counter' || o.kind === 'loader') addInput(w, last, LOCAL)
+    if (o.kind === 'deposit' || o.kind === 'loader') addInput(w, last, LOCAL)
+    if (o.kind === 'counter') { connect(last + 1, last, 0); addInput(w, last + 1, LOCAL) }
     if (o.kind === 'reclaim' || o.kind === 'loader') continue
     propose(last, o.rot, 0)
     if (o.kind === 'splitter') {
@@ -233,7 +241,7 @@ export function branchMask(w: World, splitter: number, out: number): number {
 }
 
 /** Box ztratí místo na mapě a počká, až ho `rehomeStrays` vrátí do nejbližší zóny. */
-function makeStray(w: World, box: number, tile: number): void {
+export function makeStray(w: World, box: number, tile: number): void {
   const b = w.boxes.f
   b.loc[box] = Loc.STRAY
   b.ref[box] = tile

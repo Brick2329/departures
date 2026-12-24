@@ -1,5 +1,7 @@
-import { advance, glide, leave } from '../people/people.ts'
-import { boxOf, Loc, record, Stage, State, toTicks, type World } from '../state.ts'
+import { queued, tryStep } from '../people/move.ts'
+import { advance, leave, placeInQueue, spotOf } from '../people/people.ts'
+import { boxOf, Loc, record, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
+import { distance } from '../world/geometry.ts'
 
 /** Posouvá fronty a posílá lidi z čela na volná místa obsluhy. */
 export function updateQueues(w: World): void {
@@ -7,26 +9,37 @@ export function updateQueues(w: World): void {
   for (const o of w.objects.values()) {
     if (o.queue.length === 0 || o.kind === 'gate' || !o.usable) continue
     const slots = Math.min(w.data.objects[o.kind].slots, o.slots.length)
-    for (let s = 0; s < slots && o.queue.length > 0; s++) {
-      if (o.slots[s] >= 0) continue
+    for (let n = 0; n < slots && o.queue.length > 0; n++) {
+      const s = freeSlot(w, o, slots)
+      if (s < 0) break
       const i = o.queue[0]
-      if (p.to[i] !== p.tile[i]) break
+      if (p.to[i] !== p.tile[i] || placeInQueue(w, o, i) > 0) break
       o.queue.shift()
       o.slots[s] = i
       p.slot[i] = s
       p.state[i] = State.TO_SLOT
-      glide(w, i, o.spots[s % o.spots.length])
+      p.wait[i] = p.via[i] = 0
     }
     if (o.chain.length === 0) continue
     for (let k = 0; k < o.queue.length; k++) {
       const i = o.queue[k]
-      const want = Math.min(k, o.chain.length - 1)
-      if (p.chain[i] === want || p.to[i] !== p.tile[i]) continue
-      const at = p.chain[i]
-      p.chain[i] = at < 0 ? want : at + Math.sign(want - at)
-      glide(w, i, o.chain[p.chain[i]])
+      if (p.to[i] !== p.tile[i]) continue
+      const at = placeInQueue(w, o, i)
+      if (at > k) tryStep(w, i, o.chain[at - 1], !queued(w, o.chain[at - 1]))
     }
   }
+}
+
+/** Volné místo obsluhy nejdál od čela fronty, aby první nezastoupil cestu druhému. */
+function freeSlot(w: World, o: GameObject, slots: number): number {
+  let best = -1
+  let bestD = -1
+  for (let s = 0; s < slots; s++) {
+    if (o.slots[s] >= 0) continue
+    const d = o.chain.length > 0 ? distance(w, o.chain[0], spotOf(o, s)) : 0
+    if (d > bestD) { best = s; bestD = d }
+  }
+  return best
 }
 
 export function finishService(w: World, i: number): void {

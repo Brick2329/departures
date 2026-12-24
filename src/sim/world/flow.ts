@@ -1,42 +1,86 @@
 import type { GameObject, World } from '../state.ts'
+import { step } from './geometry.ts'
 
-let queue = new Int32Array(0)
+/** O kolik polí se vyplatí obejít cizí frontu nebo místo obsluhy. */
+const AVOID = 40
+/** Kolik různých míst ve frontě slouží jako vstup. */
+export const ENTRIES = 3
 
-/** Vzdálenost každého pole od stanice, -1 = nedostupné. Počítá se až při prvním použití po změně mapy. */
-export function fieldOf(w: World, o: GameObject): Int32Array {
-  if (o.field && o.fieldVersion === w.version) return o.field
-  o.field = flood(w, o, w.walkable, o.field)
-  o.fieldVersion = w.version
-  return o.field
+/** Od kolikátého místa se smí do fronty vstoupit: hned u čela, od půlky, až na konci. */
+export function entryPos(o: GameObject, entry: number): number {
+  const last = Math.max(0, o.chain.length - 1)
+  return entry === 0 ? 0 : entry === 1 ? Math.ceil(last / 2) : last
+}
+
+/** Vzdálenost každého pole od fronty stanice, -1 = nedostupné. Počítá se až při prvním použití po změně mapy. */
+export function fieldOf(w: World, o: GameObject, entry = 0): Int32Array {
+  const known = o.fields[entry]
+  if (known && o.fieldVersions[entry] === w.version) return known
+  const from = o.chain.length > 0 ? o.chain.slice(entryPos(o, entry)) : o.spots
+  const field = flood(w, from, w.walkable, known ?? null)
+  o.fields[entry] = field
+  o.fieldVersions[entry] = w.version
+  return field
+}
+
+/** Kde nosič u objektu zastaví: nejlíp mimo místa cestujících, třeba z druhé strany. */
+function staffStops(w: World, o: GameObject): number[] {
+  const free: number[] = []
+  const own = new Set(o.tiles)
+  for (const t of o.tiles) for (let d = 0; d < 4; d++) {
+    const n = step(w, t, d)
+    if (n >= 0 && !own.has(n) && w.walkable[n] && !w.chainOwner[n] && (!w.reserved[n] || o.kind === 'returns')) free.push(n)
+  }
+  return free.length > 0 ? free : o.spots
 }
 
 export function staffFieldOf(w: World, o: GameObject): Int32Array {
   if (o.staffField && o.staffFieldVersion === w.version) return o.staffField
-  o.staffField = flood(w, o, w.staffWalkable, o.staffField)
+  o.staffField = flood(w, staffStops(w, o), w.staffWalkable, o.staffField)
   o.staffFieldVersion = w.version
   return o.staffField
 }
 
-function flood(w: World, o: GameObject, open: Uint8Array, reuse: Int32Array | null): Int32Array {
+let near = new Int32Array(0)
+let far = new Int32Array(0)
+
+/**
+ * Nejkratší cesty z polí `from`. Vstup na místo cizí fronty nebo obsluhy stojí navíc,
+ * takže se jím chodí, jen když jiná cesta není. Dvě fronty nahradí haldu, protože ceny jsou jen dvě.
+ */
+function flood(w: World, from: number[], open: Uint8Array, reuse: Int32Array | null): Int32Array {
   const n = open.length
   const width = w.width
   const field = reuse ?? new Int32Array(n)
   field.fill(-1)
-  if (queue.length < n) queue = new Int32Array(n)
-  let head = 0
-  let tail = 0
-  for (const t of o.spots) {
-    field[t] = 0
-    queue[tail++] = t
+  if (near.length < n * 4) { near = new Int32Array(n * 4); far = new Int32Array(n * 8) }
+  let nh = 0
+  let nt = 0
+  let fh = 0
+  let ft = 0
+  for (const t of from) { field[t] = 0; near[nt++] = t }
+  // Ve frontě `far` je k poli i vzdálenost, protože ho mezitím mohla předběhnout kratší cesta.
+  const spread = (t: number, d: number) => {
+    if (!open[t] || field[t] >= 0) return
+    if (w.chainOwner[t] || w.reserved[t]) { if (ft < far.length - 1) { far[ft++] = t; far[ft++] = d + AVOID } }
+    else { field[t] = d; near[nt++] = t }
   }
-  while (head < tail) {
-    const t = queue[head++]
+  for (;;) {
+    let t: number
+    if (nh < nt && (fh >= ft || field[near[nh]] <= far[fh + 1])) t = near[nh++]
+    else if (fh < ft) {
+      t = far[fh]
+      const d = far[fh + 1]
+      fh += 2
+      if (field[t] >= 0) continue
+      field[t] = d
+    } else break
     const d = field[t] + 1
     const x = t % width
-    if (x > 0 && open[t - 1] && field[t - 1] < 0) { field[t - 1] = d; queue[tail++] = t - 1 }
-    if (x < width - 1 && open[t + 1] && field[t + 1] < 0) { field[t + 1] = d; queue[tail++] = t + 1 }
-    if (t >= width && open[t - width] && field[t - width] < 0) { field[t - width] = d; queue[tail++] = t - width }
-    if (t + width < n && open[t + width] && field[t + width] < 0) { field[t + width] = d; queue[tail++] = t + width }
+    if (x > 0) spread(t - 1, d)
+    if (x < width - 1) spread(t + 1, d)
+    if (t >= width) spread(t - width, d)
+    if (t + width < n) spread(t + width, d)
   }
   return field
 }
@@ -59,9 +103,12 @@ export function nextTile(w: World, field: Int32Array, tile: number): number {
     if (left >= 0 && down >= 0 && field[tile + width - 1] === want) return tile + width - 1
     if (left >= 0 && up >= 0 && field[tile - width - 1] === want) return tile - width - 1
   }
-  if (right === d - 1) return tile + 1
-  if (down === d - 1) return tile + width
-  if (left === d - 1) return tile - 1
-  if (up === d - 1) return tile - width
-  return -1
+  // Ze zpoplatněného pole klesne vzdálenost o víc než jedna.
+  let best = -1
+  let bestD = d
+  if (right >= 0 && right < bestD) { best = tile + 1; bestD = right }
+  if (down >= 0 && down < bestD) { best = tile + width; bestD = down }
+  if (left >= 0 && left < bestD) { best = tile - 1; bestD = left }
+  if (up >= 0 && up < bestD) { best = tile - width; bestD = up }
+  return best
 }

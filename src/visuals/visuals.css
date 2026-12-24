@@ -1,0 +1,25 @@
+body { height: auto; overflow: auto; user-select: auto; }
+#bar {
+  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+  padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+#bar h1 { font: 700 18px/1.2 var(--head); margin: 0 auto 0 0; }
+.group { display: flex; flex-wrap: wrap; gap: 4px; }
+.group button { display: flex; align-items: center; gap: 6px; }
+main { max-width: 1240px; margin: 0 auto; padding: 8px 24px 60px; }
+section { margin-top: 32px; }
+section h2 { font-size: 22px; margin-bottom: 4px; }
+section h3 { font: 600 15px var(--head); margin: 24px 0 8px; }
+section > p { margin: 0 0 12px; color: var(--muted); max-width: 70ch; }
+.scroll { overflow-x: auto; }
+canvas { display: block; }
+#live { margin-top: 8px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px; align-items: start; }
+.cards.small { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+figure { margin: 0; background: #e4e7e2; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+figure canvas { margin: 0 auto; max-width: 100%; }
+figcaption { background: var(--panel); padding: 6px 10px; font-size: 13px; border-top: 1px solid var(--line); }
+figcaption b { font: 500 12px 'IBM Plex Mono', monospace; color: var(--muted); margin-right: 6px; }
+body[data-sight='deutan'] canvas, body[data-sight='deutan'] .logo { filter: url(#deutan); }
+body[data-sight='protan'] canvas, body[data-sight='protan'] .logo { filter: url(#protan); }
+body[data-sight='gray'] canvas, body[data-sight='gray'] .logo { filter: url(#gray); }

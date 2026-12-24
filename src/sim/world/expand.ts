@@ -37,7 +37,8 @@ export function expandMap(w: World, dir: number): void {
     o.tiles = o.tiles.map(move)
     o.exit = move(o.exit)
     if (o.porter) { o.porter.tile = move(o.porter.tile); o.porter.to = move(o.porter.to) }
-    o.field = null
+    o.fields = []
+    o.fieldVersions = []
     o.staffField = null
   }
   w.resizeMaps()

@@ -29,11 +29,14 @@ export interface ObjectDef {
 export const objects: Record<Kind, ObjectDef> = {
   // U vstupu `queue` znamená, kolik lidí smí stát uvnitř bez cíle. Ostatní čekají venku.
   entrance: { length: 1, width: 1, zone: 'public', seconds: 0, slots: 0, queue: 4, staff: 0, wage: 0, price: 500 },
-  counter: { length: 2, width: 1, zone: 'public', seconds: 8, slots: 1, queue: 8, staff: 1, wage: 900, price: 1500 },
+  // Vzadu pás, před ním pracovník s pultem a vedle něj váha, ze které kufr sjede na pás.
+  counter: { length: 2, width: 2, zone: 'public', seconds: 8, slots: 1, queue: 8, staff: 1, wage: 900, price: 1500 },
   deposit: { length: 2, width: 1, zone: 'public', seconds: 10, slots: 2, queue: 8, staff: 0, wage: 0, price: 1000 },
   belt: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 50 },
-  xray: { length: 3, width: 1, zone: 'wall', seconds: 6, slots: 0, queue: 0, staff: 1, wage: 1100, price: 5000 },
-  frame: { length: 1, width: 1, zone: 'wall', seconds: 2, slots: 1, queue: 8, staff: 1, wage: 1000, price: 3000 },
+  // Druhá řada je pracoviště obsluhy.
+  xray: { length: 3, width: 2, zone: 'wall', seconds: 6, slots: 0, queue: 0, staff: 1, wage: 1100, price: 5000 },
+  // Druhé pole patří pracovníkovi s ručním detektorem.
+  frame: { length: 1, width: 2, zone: 'wall', seconds: 2, slots: 1, queue: 8, staff: 1, wage: 1000, price: 3000 },
   reclaim: { length: 2, width: 1, zone: 'secure', seconds: 8, slots: 2, queue: 8, staff: 0, wage: 0, price: 1000 },
   // U gatu je `seconds` nástup jednoho cestujícího. Čekajících není omezený počet.
   gate: { length: 4, width: 3, zone: 'secure', seconds: 1, slots: 0, queue: 0, staff: 1, wage: 900, price: 6000 },

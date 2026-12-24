@@ -183,10 +183,10 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 
 | Objekt | Pole |
 | --- | --- |
-| Pás, spojka, rozdělovač, rám, vratný bod | 1×1 |
-| Přepážka, odkládací a vyzvedávací zóna, nakládka, tunel | 1×2 |
-| Rentgen | 1×3 |
-| Obchod | 2×2 |
+| Pás, spojka, rozdělovač, křížení, vstup, vratný bod | 1×1 |
+| Odkládací a vyzvedávací zóna, nakládka, tunel, rám s pracovníkem | 1×2 |
+| Přepážka s váhou, obchod | 2×2 |
+| Rentgen s pracovištěm obsluhy | 2×3 |
 | Gate | 3×4 |
 
 ### Začátek hry
@@ -200,6 +200,10 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 ### Fronty a příchody
 
 - Cestující si vybere vhodnou stanici s nejkratším odhadem chůze a čekání a frontu už nemění.
+- Každé pole pojme jednoho cestujícího. Lidé neprocházejí skrz sebe ani cizí frontou, obcházejí je.
+- Fronta zabírá skutečné místo a nikdy nepřehradí průchod. Kde na ni místo není, zůstane krátká a lidé čekají o stanici dřív.
+- Když se dva potkají v úzké chodbě, vyhnou se každý ke své pravé straně.
+- Nástup začne, až je v čekárně 60 % letu.
 - Cestující jednoho letu přicházejí rovnoměrně během 60 s.
 - Další let se ohlásí po odletu předchozího.
 - Když je vstup plný, další cestující čekají venku bez postihu.
