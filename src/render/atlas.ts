@@ -1,125 +1,132 @@
-import { Rectangle, Texture } from 'pixi.js'
-import { airlines, type Airline, type Logo } from '../data/airlines.ts'
-import { logoPoints } from './logo.ts'
+import { CanvasSource } from 'pixi.js'
+import type { G } from './iso/iso.ts'
 
-/** Strana jednoho obrázku v atlasu v pixelech. */
-const SIZE = 96
-/** Kresby počítají se čtvercem 64×64, v herním světě měří 44 jednotek. */
-const UNIT = 64
-export const SPRITE_SCALE = 44 / SIZE
+/** Kolik bodů textury připadá na jeden bod světa. Stačí na trojnásobné přiblížení i na displeje s dvojnásobnou hustotou. */
+const DENSITY = 2
+const PAGE = 2048
+/** Mezera mezi obrázky, aby se při oddálení neprolínaly. */
+const GAP = 8
+/** Největší kresba v bodech světa. */
+const ROOM = 512
 
-/** Obrázky jedné společnosti. */
-interface AirlineSet {
-  /** Index = stav (0 v pořádku, 1 bez cesty, 2 čeká na boxy) × 4 + příruční věci (1) + kufr (2). */
-  people: Texture[]
-  tray: Texture
-  suitcase: Texture
+/** Obrázek v textuře. `x`, `y` je jeho levý horní roh vůči počátku kresby v bodech světa. */
+export interface Frame {
+  page: number
+  u0: number
+  v0: number
+  u1: number
+  v1: number
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Otisk obsahu. */
+  hash: number
 }
 
-export interface Atlas {
-  airlines: AirlineSet[]
-  porter: Texture
-  porterLoaded: Texture
-}
+export type Area = [number, number, number, number]
 
-const INK = '#1C2430'
-const LIGHT = '#F3F5F1'
-const COLUMNS = 14
+export const EMPTY: Frame = { page: 0, u0: 0, v0: 0, u1: 0, v1: 0, x: 0, y: 0, w: 0, h: 0, hash: 0 }
 
-/** Nakreslí všechny pohyblivé obrázky do jedné textury, aby se kreslily jedním voláním. */
-export function makeAtlas(): Atlas {
-  const canvas = document.createElement('canvas')
-  canvas.width = SIZE * COLUMNS
-  canvas.height = SIZE * (airlines.length + 1)
-  const g = canvas.getContext('2d')!
-  g.scale(SIZE / UNIT, SIZE / UNIT)
-  const square = (x: number, y: number, w: number, h: number, r: number, fill: string, stroke = '') => {
-    g.beginPath()
-    g.roundRect(x, y, w, h, r)
-    g.fillStyle = fill
-    g.fill()
-    if (!stroke) return
-    g.strokeStyle = stroke
-    g.lineWidth = 4
-    g.stroke()
-  }
-  const mark = (logo: Logo, x: number, y: number, r: number) => {
-    const p = logoPoints(logo, x, y, r)
-    g.beginPath()
-    for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1])
-    g.fillStyle = '#fff'
-    g.fill()
-  }
-  const suitcase = (a: Airline, x: number, y: number, w: number, h: number) => {
-    square(x + w / 2 - 5, y - 5, 10, 8, 2, LIGHT, INK)
-    square(x, y, w, h, 4, a.color, INK)
-    mark(a.logo, x + w / 2, y + h / 2, Math.min(w, h) * 0.3)
-  }
-  const { source } = Texture.from(canvas)
-  source.autoGenerateMipmaps = true
-  const cut = (x: number, y: number) => new Texture({ source, frame: new Rectangle(x * SIZE, y * SIZE, SIZE, SIZE) })
+class Page {
+  readonly source: CanvasSource
+  readonly g: G
+  /** Řady obrázků podobné výšky: [y, výška, kam až je zaplněná]. */
+  private readonly rows: [number, number, number][] = []
+  private bottom = GAP
+  dirty = false
 
-  const sets = airlines.map((a, row): AirlineSet => {
-    g.save()
-    g.translate(0, row * UNIT)
-    const people: Texture[] = []
-    for (let i = 0; i < 12; i++) {
-      const x = i * UNIT
-      const mood = i >> 2
-      square(x + 14, 8, 32, 48, 8, a.color, mood === 1 ? '#D13B2E' : INK)
-      square(x + 22, 13, 16, 14, 7, '#F2E3D3')
-      mark(a.logo, x + 30, 42, 8)
-      if (i & 1) square(x + 43, 30, 15, 18, 4, LIGHT, INK)
-      if (i & 2) suitcase(a, x + 4, 40, 17, 20)
-      if (mood === 1) {
-        square(x + 2, 2, 22, 22, 11, '#D13B2E')
-        g.fillStyle = '#fff'
-        g.fillRect(x + 11, 6, 4, 9)
-        g.fillRect(x + 11, 17, 4, 4)
-      } else if (mood === 2) {
-        // Čeká na boxy: žlutý odznak s prázdným boxem.
-        square(x + 2, 2, 26, 22, 5, '#F2B705', INK)
-        square(x + 8, 9, 14, 8, 2, LIGHT)
-      }
-      people.push(cut(i, row))
+  constructor() {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = PAGE
+    this.g = canvas.getContext('2d', { willReadFrequently: true })!
+    this.source = new CanvasSource({ resource: canvas, autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear' })
+  }
+
+  place(w: number, h: number): [number, number] | null {
+    let best: [number, number, number] | null = null
+    for (const row of this.rows) {
+      if (row[1] < h || row[1] > h * 1.35 + 8 || row[2] + w + GAP > PAGE) continue
+      if (!best || row[1] < best[1]) best = row
     }
-    square(UNIT * 12 + 8, 12, 48, 40, 5, '#DDE1E4', INK)
-    square(UNIT * 12 + 17, 19, 30, 26, 4, a.color)
-    mark(a.logo, UNIT * 12 + 32, 32, 8)
-    suitcase(a, UNIT * 13 + 14, 12, 36, 44)
-    g.restore()
-    return { people, tray: cut(12, row), suitcase: cut(13, row) }
+    if (!best) {
+      const height = Math.ceil(h / 8) * 8
+      if (this.bottom + height + GAP > PAGE) return null
+      best = [this.bottom, height, GAP]
+      this.rows.push(best)
+      this.bottom += height + GAP
+    }
+    const x = best[2]
+    best[2] += w + GAP
+    return [x, best[0]]
+  }
+}
+
+/** Předpřipravené obrázky. Kreslí se jednou na plátno, hra pak skládá jen hotové kusy. */
+export class Atlas {
+  readonly pages: Page[] = []
+  private readonly side = ROOM * DENSITY
+  /** Pomocná plátna. Prohlížeč při čtení kopíruje celé plátno, malé kresby proto mají svoje malé. */
+  private readonly rooms = [160, 384, this.side].map((size) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    return canvas.getContext('2d', { willReadFrequently: true })!
   })
 
-  // Nosič v bílé uniformě, bez nákladu a s ním.
-  g.translate(0, airlines.length * UNIT)
-  for (const at of [0, UNIT]) {
-    square(at + 14, 10, 32, 44, 8, LIGHT, INK)
-    square(at + 22, 16, 16, 14, 7, '#F2E3D3')
-    square(at + 17, 38, 26, 6, 1, '#4C5666')
+  /**
+   * Nakreslí obrázek, ořízne prázdné okraje a uloží ho. `area` je [zleva, shora, zprava, zdola] kolem
+   * počátku kresby, nic mimo ni v obrázku nebude. Shodný s `same` se neuloží podruhé.
+   */
+  bake(draw: (g: G) => void, area: Area, same?: Frame): Frame {
+    const [ax, ay] = [Math.floor(area[0]), Math.floor(area[1])]
+    const width = Math.min(this.side, (Math.ceil(area[2]) - ax) * DENSITY)
+    const height = Math.min(this.side, (Math.ceil(area[3]) - ay) * DENSITY)
+    const g = this.rooms.find((r) => r.canvas.width >= Math.max(width, height))!
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.clearRect(0, 0, width, height)
+    g.save()
+    g.beginPath(); g.rect(0, 0, width, height); g.clip()
+    g.setTransform(DENSITY, 0, 0, DENSITY, -ax * DENSITY, -ay * DENSITY)
+    draw(g)
+    g.restore()
+
+    const data = new Uint32Array(g.getImageData(0, 0, width, height).data.buffer)
+    let x0 = width
+    let x1 = -1
+    let y0 = height
+    let y1 = -1
+    let hash = 0
+    for (let y = 0; y < height; y++) for (let x = 0, o = y * width; x < width; x++) {
+      const c = data[o + x]
+      if (c === 0) continue
+      hash = (Math.imul(hash, 31) + c + x * 7 + y * 131) | 0
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      y1 = y
+    }
+    if (x1 < 0) return EMPTY
+    if (same && same.hash === hash) return same
+    const w = x1 - x0 + 1
+    const h = y1 - y0 + 1
+    let index = this.pages.length - 1
+    let spot = index >= 0 ? this.pages[index].place(w, h) : null
+    if (!spot) {
+      this.pages.push(new Page())
+      index++
+      spot = this.pages[index].place(w, h)!
+    }
+    const page = this.pages[index]
+    page.g.drawImage(g.canvas, x0, y0, w, h, spot[0], spot[1], w, h)
+    page.dirty = true
+    return {
+      page: index, u0: spot[0] / PAGE, v0: spot[1] / PAGE, u1: (spot[0] + w) / PAGE, v1: (spot[1] + h) / PAGE,
+      x: x0 / DENSITY + ax, y: y0 / DENSITY + ay, w: w / DENSITY, h: h / DENSITY, hash,
+    }
   }
-  for (let k = 0; k < 3; k++) square(UNIT + 30, 44 - k * 9, 30, 8, 2, '#DDE1E4', INK)
-  return { airlines: sets, porter: cut(0, airlines.length), porterLoaded: cut(1, airlines.length) }
-}
 
-const labels = new Map<string, Texture>()
-
-/** Popisek objektu jako textura, stejný text se vyrobí jen jednou. */
-export function labelTexture(text: string): Texture {
-  const known = labels.get(text)
-  if (known) return known
-  const canvas = document.createElement('canvas')
-  const g = canvas.getContext('2d')!
-  const font = '600 36px "Inter Variable", sans-serif'
-  g.font = font
-  canvas.width = Math.ceil(g.measureText(text).width) + 4
-  canvas.height = 46
-  g.font = font
-  g.fillStyle = '#1C2430'
-  g.textBaseline = 'middle'
-  g.fillText(text, 2, 24)
-  const texture = Texture.from(canvas)
-  texture.source.autoGenerateMipmaps = true
-  labels.set(text, texture)
-  return texture
+  /** Nahraje změněné stránky na grafickou kartu. */
+  upload(): void {
+    for (const p of this.pages) if (p.dirty) { p.dirty = false; p.source.update() }
+  }
 }

@@ -27,6 +27,10 @@ export function shade(hex: string, k: number): string {
 export interface Prim {
   x0: number; y0: number; z0: number
   x1: number; y1: number; z1: number
+  /** Kresba čelem k divákovi, na obrazovce větší než prostor, který zabírá. Nedá se rozříznout. */
+  flat?: boolean
+  /** Posun v pořadí kreslení: záporný = počítá se jako dál od diváka. */
+  shift?: number
   draw: (g: G) => void
 }
 
@@ -64,6 +68,9 @@ export function paint(g: G, list: Prim[]): void {
   for (let i = 0; i < n; i++) visit(i)
 }
 
+/** Kde zaměstnanec stojí nebo sedí, v souřadnicích mapy. */
+export interface Post { who: 'agent' | 'guard' | 'operator' | 'loader'; x: number; y: number; z: number; dir: number }
+
 export type Side = 'top' | 'u+' | 'u-' | 'v+' | 'v-'
 /** Kresba na stěně tělesa. Jednotka je jedno pole, počátek levý horní roh stěny. */
 export type Decal = (g: G, w: number, h: number, dir: number) => void
@@ -71,6 +78,8 @@ export type Decal = (g: G, w: number, h: number, dir: number) => void
 /** Objekt v místních souřadnicích: `u` po směru, `v` napříč, přístup lidí je na straně větších `v`. */
 export class Model {
   readonly prims: Prim[] = []
+  /** Zaměstnanci objektu, když se kreslí zvlášť. */
+  readonly staff: Post[] = []
   private readonly x: number
   private readonly y: number
   private readonly len: number
@@ -169,7 +178,7 @@ export class Model {
   }
 
   free(u: number, v: number, z: number, l: number, w: number, h: number, draw: (g: G) => void): this {
-    this.prims.push({ ...this.bounds(u, v, l, w), z0: z, z1: z + h, draw })
+    this.prims.push({ ...this.bounds(u, v, l, w), z0: z, z1: z + h, flat: true, draw })
     return this
   }
 }

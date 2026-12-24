@@ -64,7 +64,7 @@ const PERSON_KEYS = [
   'airline', 'bag',
   'wait', 'want', 'wantAt', 'side', 'ghost', 'goal', 'via',
 ] as const
-const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 'flight'] as const
+const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 'flight', 'shape'] as const
 export const CELL_KEYS = [
   'obj', 'tile', 'dir', 'from', 'item', 'prog', 'slow', 'split', 'next',
   'in0', 'in1', 'in2', 'out0', 'out1', 'out2',

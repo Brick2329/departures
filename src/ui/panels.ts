@@ -35,7 +35,7 @@ const STEPS: [Kind | 'bags', string][] = [
 ]
 const HINTS: Partial<Record<Kind | 'bags', string>> = {
   belt: 'Táhni myší od odkládání k rentgenu a od rentgenu k vyzvednutí.',
-  xray: 'Přilne ke stěně. Vlevo přijímá boxy, vpravo je pouští.',
+  xray: 'Přilne ke stěně. Boxy přijímá ze strany haly a pouští je na stranu gatů.',
   returns: 'Dej ho k odkládání. Bere si odtud boxy a nosič je sem vozí zpátky.',
   tunnel: 'Přilne ke stěně. Projedou jím jen odbavené kufry.',
   loader: 'Dej ji do 3 polí od gatu. Převezme jeho společnost.',
@@ -73,7 +73,8 @@ export interface PanelActions {
 const TABS = ['contracts', 'land', 'menu'] as const
 export type Tab = (typeof TABS)[number]
 
-const SIDES = ['Vpravo', 'Dole', 'Vlevo', 'Nahoře']
+/** Strany mapy tak, jak je hráč vidí v izometrii. */
+const SIDES = ['Vpravo dole', 'Vlevo dole', 'Vlevo nahoře', 'Vpravo nahoře']
 const ARROWS = ['→', '↓', '←', '↑']
 
 export const flightCode = (airline: number, id: number): string => `${airlines[airline]?.code ?? '?'} ${100 + id}`

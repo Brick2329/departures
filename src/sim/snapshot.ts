@@ -1,5 +1,6 @@
 import { cellTicks } from './belts/move.ts'
 import { Item, Loc, State, type GameObject, type World } from './state.ts'
+import { lookOf } from './people/look.ts'
 import { gateSpot } from '../data/gate.ts'
 import { gatePosition } from './world/gateroom.ts'
 import { accessDir, DX, DY } from './world/geometry.ts'
@@ -19,17 +20,16 @@ export const AIRLINE_SHIFT = 8
 export const IS_BAG = 2
 /**
  * Na entitu: id, x, y, stav, vzhled. U věcí na pásu jsou místo stavu příznaky, u nosiče počet boxů.
- * U pracujícího objektu je místo x příznak, jestli zrovna někoho kontroluje, a místo y, jestli na něm leží věc.
+ * U pracujícího objektu je místo x příznak, jestli zrovna někoho kontroluje. Místo y je 1, když váha váží,
+ * a 2 + tvar, když na ní leží kufr právě odbavovaného.
  */
 export const STRIDE = 5
-/** Vzhled člověka: 0–3 = kam se dívá, když stojí, a příznaky. Nad `LOOK_SHIFT` je číslo podoby a tvar kufru. */
+/** Vzhled člověka: 0–3 = kam se dívá, když stojí, a příznaky. Nad `LOOK_SHIFT` je číslo podoby. */
 export const FACES = 4
 export const SITS = 8
 /** Kufr k odbavení leží na váze, ne u nohou. */
 export const WEIGHS = 16
 export const LOOK_SHIFT = 5
-export const LOOK_COUNT = 12
-export const SHAPE_SHIFT = 9
 /** Vzhled věci: 0–3 = směr pásu, dál jestli nese zavazadlo a čí podoba k ní patří. */
 export const HAS_LUGGAGE = 4
 /** O kolik se vyhne ten, kdo se protahuje kolem jiného (pole). */
@@ -88,7 +88,7 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     const item = c.item[i]
     out[o + 3] = b.screened[item] + b.kind[item] * IS_BAG + (b.airline[item] << AIRLINE_SHIFT)
     const bag = b.kind[item] === Item.BAG
-    out[o + 4] = c.dir[i] + (!bag && b.last[item] ? HAS_LUGGAGE : 0) + ((bag ? item % 3 : lookOf(w, b.owner[item])) << LOOK_SHIFT)
+    out[o + 4] = c.dir[i] + (!bag && b.last[item] ? HAS_LUGGAGE : 0) + ((bag ? b.shape[item] : lookOf(w, b.owner[item])) << LOOK_SHIFT)
     o += STRIDE
     boxes++
   }
@@ -110,11 +110,11 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   }
   let active = 0
   for (const x of w.objects.values()) {
-    const [busy, loaded] = activity(w, x, ticks)
-    if (!busy && !loaded) continue
+    const [busy, load] = activity(w, x, ticks)
+    if (!busy && !load) continue
     out[o] = x.id
     out[o + 1] = busy ? 1 : 0
-    out[o + 2] = loaded ? 1 : 0
+    out[o + 2] = load
     out[o + 3] = out[o + 4] = 0
     o += STRIDE
     active++
@@ -134,16 +134,12 @@ function aside(out: Float32Array, o: number, dx: number, dy: number, t: number):
   out[o + 2] += dx * k
 }
 
-export function lookOf(w: World, i: number): number {
-  return (w.people.f.look[i] >>> 0) % LOOK_COUNT
-}
-
 /** Kam se dívá stojící člověk, jestli sedí a kde má kufr. */
 function poseOf(w: World, i: number): number {
   const p = w.people.f
   const o = w.objects.get(p.station[i])
   const state = p.state[i]
-  let pose = (lookOf(w, i) << LOOK_SHIFT) + ((Math.max(0, p.bag[i]) % 3) << SHAPE_SHIFT)
+  let pose = lookOf(w, i) << LOOK_SHIFT
   if (!o || p.to[i] !== p.tile[i]) return pose
   if (state === State.GATE_WAIT) {
     const spot = gateSpot(p.slot[i])
@@ -167,17 +163,20 @@ function toward(w: World, from: number, to: number): number {
   return dx > 0 ? 0 : dx < 0 ? 2 : to > from ? 1 : 3
 }
 
-/** Pracuje na objektu někdo a leží na něm věc? Podle toho se rozsvítí rentgen, váha a rám. */
-function activity(w: World, o: GameObject, ticks: number[]): [boolean, boolean] {
+/** Pracuje na objektu někdo a co na něm leží? Podle toho se rozsvítí rentgen, váha a rám. */
+function activity(w: World, o: GameObject, ticks: number[]): [boolean, number] {
   const c = w.cells
-  const served = () => o.slots.some((i) => i >= 0 && w.people.f.state[i] === State.SERVE)
-  if (o.kind === 'frame') return [served(), false]
-  if (o.kind === 'gate') return [w.flights.get(o.flight)?.open === true, false]
-  if (o.kind === 'counter') {
-    return [served(), c.item[o.cell + o.length] >= 0 || o.slots.some((i) => i >= 0 && w.people.f.state[i] === State.SERVE && w.people.f.bag[i] >= 0)]
+  const p = w.people.f
+  if (o.kind === 'gate') return [w.flights.get(o.flight)?.open === true, 0]
+  if (o.kind === 'xray') {
+    for (let i = o.cell; i < o.cell + o.length; i++) if (c.slow[i] && c.item[i] >= 0 && c.prog[i] < ticks[c.slow[i]]) return [true, 0]
+  } else if (o.kind === 'frame' || o.kind === 'counter') {
+    const i = o.slots.find((k) => k >= 0 && p.state[k] === State.SERVE) ?? -1
+    if (o.kind === 'frame') return [i >= 0, 0]
+    if (i >= 0 && p.bag[i] >= 0) return [true, 2 + w.boxes.f.shape[p.bag[i]]]
+    return [i >= 0, c.item[o.cell + o.length] >= 0 ? 1 : 0]
   }
-  if (o.kind === 'xray') for (let i = o.cell; i < o.cell + o.length; i++) if (c.slow[i] && c.item[i] >= 0 && c.prog[i] < ticks[c.slow[i]]) return [true, true]
-  return [false, false]
+  return [false, 0]
 }
 
 /** V rentgenu, tunelu a nakládce věc dojede doprostřed, počká na sken a rychlostí pásu odjede. */

@@ -1,6 +1,7 @@
 import type { Contract } from '../../data/contracts.ts'
 import { pathLength, pathOut } from '../../data/gate.ts'
 import { payFlight } from '../economy/economy.ts'
+import { lookOf } from '../people/look.ts'
 import { glide } from '../people/move.ts'
 import { leave } from '../people/people.ts'
 import { Item, Loc, record, Stage, State, toTicks, type Flight, type GameObject, type World } from '../state.ts'
@@ -76,6 +77,8 @@ function spawn(w: World, f: Flight): boolean {
       // Kufr cestuje sám, skupinu tvoří jen on.
       w.boxes.f.owner[bag] = BAG_OWNER + bag
       w.boxes.f.last[bag] = 1
+      // Tvar kufru patří k podobě majitele.
+      w.boxes.f.shape[bag] = lookOf(w, i) % 3
       p.bag[i] = bag
       f.bags++
     }

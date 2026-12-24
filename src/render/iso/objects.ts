@@ -5,9 +5,9 @@ import { trayStack } from './bags.ts'
 import { airlines } from '../../data/airlines.ts'
 import { GATE_DESK, GATE_DOOR, GATE_SEATS } from '../../data/gate.ts'
 import { doorAtStart } from '../../sim/world/gateroom.ts'
-import { C, face, HALF_H, HALF_W, Model, RISE, upright, type Decal, type G, type Point, type Side } from './iso.ts'
+import { C, face, HALF_H, HALF_W, Model, RISE, upright, type Decal, type G, type Point, type Post, type Side } from './iso.ts'
 import { companySign, arrow, iconSign, mark, rr, type Icon } from './marks.ts'
-import { person, STAFF } from './people.ts'
+import { person, STAFF, type Pose } from './people.ts'
 
 /** Výška, ve které jezdí věci po pásu. */
 export const BELT_Z = 0.27
@@ -30,6 +30,20 @@ export interface Options {
   glow?: number
   /** Obsluha u pultu kontroluje doklady, 0–3 je fáze pohybu. */
   work?: number
+  /** Bez zaměstnanců a hromádek boxů, ty si hra kreslí sama. */
+  bare?: boolean
+}
+
+/** Jedna šipka na pásu, hra je posouvá sama. */
+export function beltArrow(g: G, rot: number): void {
+  const m = new Model(-0.5, -0.5, 1, 1, rot)
+  const o = m.at(0.5, 0.5, 0.26)
+  const du = m.at(1.5, 0.5, 0.26)
+  const dv = m.at(0.5, 1.5, 0.26)
+  g.save()
+  g.transform(du[0] - o[0], du[1] - o[1], dv[0] - o[0], dv[1] - o[1], o[0], o[1])
+  arrow(g, 0, 0, 0, 0.2, C.arrow)
+  g.restore()
 }
 
 /** Pohyblivé šipky na pásu. */
@@ -75,10 +89,11 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
   const m = new Model(x, y, def.length, def.width, rot, flip)
   const move = o.move ?? 0
   const a = o.airline
+  const flow = o.bare ? () => {} : chevrons(move)
 
   switch (kind) {
     case 'belt':
-      lane(m, 0, 1, chevrons(move))
+      lane(m, 0, 1, flow)
       if (o.left) stub(m, 'left')
       if (o.right) stub(m, 'right')
       break
@@ -136,7 +151,7 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       break
 
     case 'tunnel':
-      lane(m, 0, 2, chevrons(move))
+      lane(m, 0, 2, flow)
       m.box(0.5, 0, 0, 1.45, 0.14, 0.92, C.metal)
       m.box(0.5, 0.86, 0, 1.45, 0.14, 0.92, C.metal, { 'v+': (g, w, h) => rr(g, 0.12, h * 0.34, w - 0.24, 0.1, 0.05, C.good) })
       m.box(0.54, 0.14, 0.8, 0.05, 0.72, 0.12, C.ink)
@@ -155,14 +170,14 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       lane(m, 0, 2, rollers(move))
       m.box(0, 0.9, 0.16, 2, 0.1, 0.1, C.light)
       m.box(1.94, 0.14, 0.2, 0.06, 0.72, 0.22, C.metal)
-      if (o.trays) trayStack(m, 1.6, 0.5, BELT_Z, Math.min(o.trays, 10))
+      if (o.trays && !o.bare) trayStack(m, 1.6, 0.5, BELT_Z, Math.min(o.trays, 10))
       post(m, 0.06, 0.05, 'pick')
       break
 
     case 'returns':
       m.box(0.1, 0.12, 0, 0.8, 0.76, 0.1, C.metal)
       for (const v of [0.12, 0.82]) m.box(0.1, v, 0.1, 0.06, 0.06, 0.9, C.metal)
-      trayStack(m, 0.54, 0.5, 0.1, Math.min(o.trays ?? 14, 20))
+      if (!o.bare) trayStack(m, 0.54, 0.5, 0.1, Math.min(o.trays ?? 14, 20))
       post(m, 0.05, 0.05, 'trays', 46)
       break
 
@@ -173,7 +188,7 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       m.box(0.34, 0.02, 1.53, 0.32, 0.96, 0.2, C.pale, { 'u-': light, 'u+': light })
       // Pracovník stojí hned za rámem, zbytek pole dorovná stěna.
       m.box(0.34, 1.0, 0, 0.32, 1, 0.42, C.wall)
-      m.sprite(0.86, 1.36, 0, 0.12, 1.35, (g) => person(g, STAFF.guard, NOBODY, { dir: dirOf(m, 'v-'), wand: o.active ? 0.5 + 0.5 * Math.sin(move * 4) : 0 }))
+      staff(m, o, 'guard', 0.86, 1.36, 0, 0.12, 1.35, { dir: dirOf(m, 'v-'), wand: o.active ? 0.5 + 0.5 * Math.sin(move * 4) : 0 })
       break
     }
 
@@ -182,8 +197,8 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       break
 
     case 'counter':
-      lane(m, 0, 2, chevrons(move))
-      m.sprite(0.52, 1.24, 0, 0.12, 1.35, (g) => person(g, STAFF.agent, NOBODY, { dir: dirOf(m, 'v+'), work: o.work }))
+      lane(m, 0, 2, flow)
+      staff(m, o, 'agent', 0.52, 1.24, 0, 0.12, 1.35, { dir: dirOf(m, 'v+'), work: o.work })
       m.box(0.04, 1.64, 0, 0.96, 0.26, 0.6, C.light, { 'v+': (g, w, h, dir) => brandFront(g, w, h, dir, a) })
       m.box(0, 1.6, 0.6, 1.04, 0.34, 0.05, C.pale)
       m.box(0.72, 1.68, 0.65, 0.2, 0.06, 0.2, C.dark)
@@ -197,14 +212,14 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       break
 
     case 'loader':
-      lane(m, 0, 1, chevrons(move))
+      lane(m, 0, 1, flow)
       m.box(1.04, 0.1, 0.1, 0.92, 0.8, 0.1, C.metal)
       m.box(1.04, 0.1, 0.2, 0.92, 0.06, 0.3, C.light)
       m.box(1.9, 0.16, 0.2, 0.06, 0.68, 0.3, C.light, { 'u+': (g, w, h) => brandBand(g, w, h, a) })
       m.box(1.04, 0.84, 0.2, 0.92, 0.06, 0.3, C.light, { 'v+': (g, w, h) => brandBand(g, w, h, a) })
       for (const u of [1.16, 1.68]) for (const v of [0.06, 0.88]) m.box(u, v, 0, 0.16, 0.06, 0.16, C.ink)
       if (a) {
-        m.sprite(0.5, 0.0, 0, 0.12, 1.35, (g) => person(g, STAFF.loader, NOBODY, { dir: dirOf(m, 'v+') }))
+        staff(m, o, 'loader', 0.5, 0.0, 0, 0.12, 1.35, { dir: dirOf(m, 'v+') })
         m.sprite(1.94, 0.04, 0, 0.08, 1.4, (g) => companySign(g, a, 40, 15))
       }
       break
@@ -222,7 +237,13 @@ export function workPhase(time: number): number {
 }
 
 /** Personál nemá barvu žádné společnosti. */
-const NOBODY: Airline = { ...airlines[0], color: C.metal }
+export const NOBODY: Airline = { ...airlines[0], color: C.metal }
+
+function staff(m: Model, o: Options, who: Post['who'], u: number, v: number, z: number, size: number, h: number, pose: Pose): void {
+  if (!o.bare) { m.sprite(u, v, z, size, h, (g) => person(g, STAFF[who], NOBODY, pose)); return }
+  const [x, y] = m.map(u, v)
+  m.staff.push({ who, x, y, z, dir: pose.dir })
+}
 
 /** Směr na mapě pro místní stranu. */
 function dirOf(m: Model, side: 'u+' | 'u-' | 'v+' | 'v-'): number {
@@ -265,7 +286,7 @@ function xray(m: Model, o: Options): void {
   const lit = pulse > 0
   const core = mix(C.ink, '#7CF0AE', pulse)
   const rim = mix(C.ink, C.good, pulse * 0.8)
-  const belt = chevrons(o.move ?? 0)
+  const belt = o.bare ? () => {} : chevrons(o.move ?? 0)
   lane(m, 0, 3, (g, w, h, dir) => {
     belt(g, w, h, dir)
     if (!lit) return
@@ -297,6 +318,8 @@ function xray(m: Model, o: Options): void {
   m.box(2.39, 0.14, 0.78, 0.05, 0.72, 0.32, C.object)
   m.box(0.66, 0.14, 0.26, 0.05, 0.72, 0.52, C.ink, { 'u-': mouth })
   m.box(2.28, 0.14, 0.26, 0.05, 0.72, 0.52, C.ink, { 'u+': mouth })
+  // Věc má z ústí vyjíždět, ne se v něm zjevit, proto se tma uvnitř řadí hlouběji.
+  for (const p of m.prims.slice(-2)) p.shift = -0.7
   m.box(0.55, 0.02, 1.1, 1.9, 0.96, 0.12, C.pale, {
     top: (g, w, h) => { rr(g, 0.16, 0.16, w - 0.32, h - 0.32, 0.06, C.light); rr(g, w - 0.5, h / 2 - 0.05, 0.2, 0.1, 0.05, lit ? C.scan : C.good) },
   })
@@ -308,7 +331,7 @@ function xray(m: Model, o: Options): void {
   m.box(1.06, 1.14, 0.6, 0.08, 0.76, 0.5, C.ink, { 'u+': (g, w, h) => screen(g, w, h, o.active === true, pulse) })
   m.box(1.36, 1.3, 0.51, 0.14, 0.44, 0.03, C.dark)
   chair(m, 2.06, 1.52, 'u-', C.dark)
-  m.sprite(2.06, 1.52, 0.03, 0.2, 1.1, (g) => person(g, STAFF.operator, NOBODY, { dir: dirOf(m, 'u-'), sit: true }))
+  staff(m, o, 'operator', 2.06, 1.52, 0.03, 0.2, 1.1, { dir: dirOf(m, 'u-'), sit: true })
 }
 
 /** Snímek na obrazovce obsluhy. */
@@ -476,7 +499,7 @@ function gate(m: Model, o: Options): void {
   })
   // Pult obsluhy vedle dveří.
   const { s: ds, v0, v1 } = GATE_DESK
-  m.sprite(at(0.42), (v0 + v1) / 2, 0.03, 0.12, 1.35, (g) => person(g, STAFF.agent, NOBODY, { dir: dirOf(m, inward as 'u+'), work: o.work }))
+  staff(m, o, 'agent', at(0.42), (v0 + v1) / 2, 0.03, 0.12, 1.35, { dir: dirOf(m, inward as 'u+'), work: o.work })
   box(ds - 0.12, v0, 0.03, 0.2, v1 - v0, 0.56, C.light, { [inward]: (g: G, w: number, h: number, dir: number) => brandFront(g, w, h, dir, a) })
   box(ds - 0.16, v0 - 0.04, 0.59, 0.28, v1 - v0 + 0.08, 0.05, C.pale)
   box(ds - 0.08, v0 + 0.1, 0.64, 0.05, 0.22, 0.18, C.dark)

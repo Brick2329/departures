@@ -31,6 +31,9 @@ await Promise.all([
   document.fonts.load('600 36px "Inter Variable"', 'Přepážka'),
 ])
 
+// Ve vývoji jde obraz prohlédnout a změřit z konzole.
+if (import.meta.env.DEV) Object.assign(window, { view })
+
 const send = connect({
   map(m) {
     data = m.data

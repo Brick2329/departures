@@ -170,7 +170,7 @@ export class Builder {
     const def = w.data.objects[kind]
     const people = def.slots > 0 || kind === 'gate' // nosič přijde k vratnému bodu odkudkoli
     return {
-      tiles: fp.tiles, rot, ok: checkPlacement(w, kind, x, y, rot, ignore) === null,
+      kind, x, y, flip: this.flip, tiles: fp.tiles, rot, ok: checkPlacement(w, kind, x, y, rot, ignore) === null,
       access: people ? accessTiles(w, kind, fp.tiles, rot, this.flip).filter((t) => side(w, t) !== 0) : [],
     }
   }

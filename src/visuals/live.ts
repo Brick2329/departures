@@ -93,7 +93,7 @@ export class Live {
         const look = LOOKS[owner % LOOKS.length]
         const cell = w.boxes.f.ref[e.id]
         const rot = Math.max(0, w.cells.dir[cell] ?? 0)
-        if (e.flags & IS_BAG) prims.push(...beltSuitcase(x, y, BELT_Z, rot, e.id % 3, airline).prims)
+        if (e.flags & IS_BAG) prims.push(...beltSuitcase(x, y, BELT_Z, rot, w.boxes.f.shape[e.id], airline).prims)
         else {
           const first = (w.boxes.f.last[e.id] ?? 0) === 1
           prims.push(...tray(x, y, BELT_Z, rot, { type: first ? look.bag : 'things', variant: first ? look.variant : e.id % 3, airline }).prims)
@@ -119,10 +119,10 @@ export class Live {
           // Při odbavení kufr leží na váze.
           bag = false
           const scale = o.tiles[o.tiles.length - 1]
-          prims.push(...beltSuitcase((scale % w.width) + 0.5, Math.floor(scale / w.width) + 0.5, BELT_Z, (accessDir(o.rot, o.flip) + 2) % 4, p.bag[e.id] % 3, airline).prims)
+          prims.push(...beltSuitcase((scale % w.width) + 0.5, Math.floor(scale / w.width) + 0.5, BELT_Z, (accessDir(o.rot, o.flip) + 2) % 4, w.boxes.f.shape[p.bag[e.id]], airline).prims)
         }
         draw = (c) => person(c, look, airline, {
-          ...pose, sit, hand: (e.flags & CARRIES) !== 0, bag, bagVariant: Math.max(0, p.bag[e.id]) % 3,
+          ...pose, sit, hand: (e.flags & CARRIES) !== 0, bag, bagVariant: w.boxes.f.shape[Math.max(0, p.bag[e.id])],
           mood: e.flags & NEEDS_TRAYS ? 'trays' : e.flags & STUCK ? 'stuck' : undefined,
         })
       } else draw = (c) => person(c, look, airlines[0], { ...pose, trays: e.flags })
