@@ -7,6 +7,7 @@ import { GATE_DESK, GATE_DOOR, GATE_SEATS } from '../../data/gate.ts'
 import { C, face, HALF_H, HALF_W, Model, RISE, shade, upright, type Decal, type G, type Point, type Post, type Side } from './iso.ts'
 import { companySign, arrow, iconSign, mark, rr, type Icon } from './marks.ts'
 import { person, STAFF, type Pose } from './people.ts'
+import { shop } from './shops.ts'
 
 /** Výška, ve které jezdí věci po pásu. */
 export const BELT_Z = 0.27
@@ -27,6 +28,8 @@ export interface Options {
   /** Kolik vylepšení objekt má. Vidět je samoobsluha a přístup z obou stran. */
   level?: number
   filterOut?: number
+  /** Podoba obchodu. */
+  variant?: number
   number?: number
   /** Objekt zrovna pracuje: rentgen skenuje, rám kontroluje, váha váží. */
   active?: boolean
@@ -308,38 +311,6 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
   return m
 }
 
-/** Tlumené barvy zboží, výrazné patří jen společnostem. */
-const GOODS = ['#C9B79C', '#A7B7A3', '#C7A79B', '#9FB0BC', '#D8CDB4', '#B3A5B5']
-
-/** Obchod: vzadu regály, vpředu pult s pokladnou, zákazníci stojí před ním. */
-function shop(m: Model, o: Options): void {
-  m.box(0, 0, 0, 2, 2, 0.03, '#D8D2C6')
-  const shelf = (rows: number, step: number): Decal => (g, w, h) => {
-    rr(g, 0.04, 0.05, w - 0.08, h - 0.08, 0.02, C.pale)
-    const rh = (h - 0.12) / rows
-    for (let r = 0; r < rows; r++) {
-      let k = r * 2
-      for (let x = 0.09; x < w - step; x += step) {
-        const tall = rh * (0.5 + ((k * 7 + r * 3) % 4) * 0.09)
-        rr(g, x, 0.07 + (r + 1) * rh - tall - 0.03, step * 0.74, tall, 0.02, GOODS[k++ % GOODS.length])
-      }
-      g.fillStyle = C.metal
-      g.fillRect(0.04, 0.07 + (r + 1) * rh - 0.03, w - 0.08, 0.03)
-    }
-  }
-  m.box(0.04, 0.04, 0.03, 1.92, 0.3, 1.2, C.object, { 'v+': shelf(3, 0.16) })
-  m.box(0.04, 0.34, 0.03, 0.3, 0.86, 0.86, C.object, { 'u+': shelf(2, 0.15) })
-  if ((o.level ?? 0) >= 1) m.box(1.66, 0.34, 0.03, 0.3, 0.86, 0.86, C.object, { 'u-': shelf(2, 0.15) })
-  staff(m, o, 'agent', 1.0, 1.12, 0.03, 0.12, 1.35, { dir: dirOf(m, 'v+'), work: o.work })
-  m.box(0.1, 1.56, 0.03, 1.8, 0.32, 0.52, C.light, { 'v+': (g, w, h) => {
-    for (let x = 0; x < w - 0.01; x += 0.3) rr(g, x + 0.03, 0.08, 0.24, h - 0.16, 0.02, x % 0.6 < 0.3 ? '#C9B79C' : '#DCCFB8')
-  } })
-  m.box(0.06, 1.52, 0.55, 1.88, 0.4, 0.05, C.pale)
-  m.box(1.3, 1.6, 0.6, 0.26, 0.2, 0.16, C.dark, { 'v-': (g, w, h) => rr(g, 0.03, 0.03, w - 0.06, h - 0.06, 0.02, o.active ? C.scan : '#7FB3A0') })
-  for (const [u, c] of [[0.3, 0], [0.46, 2], [0.62, 3]] as const) m.box(u, 1.66, 0.6, 0.1, 0.1, 0.14, GOODS[c])
-  post(m, 0.06, 1.95, 'shop', 44)
-}
-
 /** Dodatečná kontrola: pás a vedle něj pracovník se stolem a testovacím přístrojem. */
 function checkPoint(m: Model, o: Options, flow: Decal): void {
   lane(m, 0, 2, flow)
@@ -369,14 +340,14 @@ export function workPhase(time: number): number {
 /** Personál nemá barvu žádné společnosti. */
 export const NOBODY: Airline = { ...airlines[0], color: C.metal }
 
-function staff(m: Model, o: Options, who: Post['who'], u: number, v: number, z: number, size: number, h: number, pose: Pose): void {
+export function staff(m: Model, o: Options, who: Post['who'], u: number, v: number, z: number, size: number, h: number, pose: Pose): void {
   if (!o.bare) { m.sprite(u, v, z, size, h, (g) => person(g, STAFF[who], NOBODY, pose)); return }
   const [x, y] = m.map(u, v)
   m.staff.push({ who, x, y, z, dir: pose.dir })
 }
 
 /** Směr na mapě pro místní stranu. */
-function dirOf(m: Model, side: 'u+' | 'u-' | 'v+' | 'v-'): number {
+export function dirOf(m: Model, side: 'u+' | 'u-' | 'v+' | 'v-'): number {
   const [x0, y0] = m.map(0, 0)
   const [x1, y1] = side[0] === 'v' ? m.map(0, 1) : m.map(1, 0)
   const d = x1 > x0 ? 0 : x1 < x0 ? 2 : y1 > y0 ? 1 : 3

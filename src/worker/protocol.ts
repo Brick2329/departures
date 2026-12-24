@@ -48,6 +48,12 @@ export interface MapObject {
   filterOut: number
   /** Přepážka: vede od ní pás kufrů až k nakládce její společnosti. */
   bags: boolean
+  /** Gate: vede k jeho nakládce pás kufrů od přepážky téže společnosti. */
+  fed: boolean
+  /** Rozdělovač sám posílá podezřelé boxy na dodatečnou kontrolu. */
+  screens: boolean
+  /** Podoba obchodu. */
+  look: number
 }
 
 /** Průběžný stav objektu pro přehled vytížení. */
@@ -58,6 +64,8 @@ export interface ObjectStatus {
   /** Zaplnění fronty 0–1. */
   queue: number
   trays: number
+  /** Kolik sekund dnes stál, protože obsluha prověřovala na místě. */
+  held: number
 }
 
 export interface FlightInfo {
@@ -105,6 +113,8 @@ export interface Info {
   status: ObjectStatus[]
   selected: { id: number; queue: number; coming: number; busy: number; perMinute: number; boxes: number
     slots: number; wage: number; earned: number
+    /** Nosič vratného bodu: co dělá a kolik boxů nese. */
+    porter: { state: number; load: number } | null
     /** Kolik vrátí zbourání. */
     value: number
     level: number

@@ -82,7 +82,7 @@ const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 
 export const CELL_KEYS = [
   'obj', 'tile', 'dir', 'from', 'item', 'prog', 'slow', 'split', 'next',
   'in0', 'in1', 'in2', 'out0', 'out1', 'out2',
-  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes', 'bend', 'dur',
+  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes', 'bend', 'dur', 'screen',
 ] as const
 
 export type PersonKey = (typeof PERSON_KEYS)[number]
@@ -108,7 +108,7 @@ export interface Porter {
 }
 
 /** Proč objekt nefunguje. */
-export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | null
+export type Issue = 'space' | 'belt' | 'returns' | 'deposit' | 'feed' | null
 
 export interface GameObject {
   id: number
@@ -121,6 +121,12 @@ export interface GameObject {
   flip: boolean
   /** Kolik vylepšení má. */
   level: number
+  /** Podoba obchodu. */
+  look: number
+  /** Gate a nakládka: vede sem pás kufrů od přepážky téhle společnosti. */
+  fed: boolean
+  /** Jak dlouho dnes rentgen nebo rám stál, protože obsluha prověřovala na místě (tiky). */
+  held: number
   /** Tržba obchodu celkem (Kč). */
   earned: number
   /** Společnost přepážky, gatu a nakládky, jinak -1. */
@@ -322,6 +328,8 @@ export class World {
     for (let t = 0; t < this.walkable.length; t++) this.walkable[t] = this.objectAt[t] === 0 && t % this.width !== this.wallX ? 1 : 0
     for (const o of this.objects.values()) {
       if (o.kind === 'underpass') this.walkable[o.tiles[0]] = 1
+      // Do obchodu se chodí dovnitř, jen zadní řadu zabírají regály.
+      if (o.kind === 'shop') for (const t of o.tiles.slice(this.data.objects.shop.length)) this.walkable[t] = 1
       for (const t of o.lane) { this.laneAt[t] = o.id; this.walkable[t] = 0 }
     }
     this.staffWalkable.set(this.walkable)

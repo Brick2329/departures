@@ -55,7 +55,7 @@ function draw(): string {
   for (const f of w.flights.values()) {
     lines.push(`Let ${f.id}: na palubě ${f.boarded}/${f.total}, kufry ${f.loaded}/${f.bags}, čeká venku ${due(w, f) - f.spawned}   `)
   }
-  lines.push('V vstup  C přepážka  O odkládání  X rentgen  R rám  Z vyzvednutí  G gate  S spojka  D rozdělovač  B vratný bod  T tunel  N nakládka  = podjezd  $ obchod  K dod. kontrola  H prohlídka  t vratný tunel')
+  lines.push('V vstup  C přepážka  O odkládání  X rentgen  R rám  Z vyzvednutí  G gate  S spojka  D rozdělovač  B vratný bod  T tunel  N nakládka  = podjezd  $ obchod  K dod. kontrola  H prohlídka  t tunel boxů')
   lines.push(`${color('1;36', '1')} počet lidí   ${color('33', '■')} box před kontrolou   ${color('32', '■')} box po kontrole   ${color('35', 'n')} nosič   Ctrl+C konec`)
   return lines.map((l) => l + '\x1b[K').join('\n') + '\x1b[J'
 }

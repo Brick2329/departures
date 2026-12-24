@@ -1,14 +1,15 @@
 import { expect, test } from 'vitest'
-import { contractDefs } from '../src/data/contracts.ts'
+import { airlines } from '../src/data/airlines.ts'
 import { gameData } from '../src/data/game.ts'
 import { basicLine } from '../src/data/layouts.ts'
 import type { Kind } from '../src/data/objects.ts'
 import { netWorth } from '../src/sim/economy/economy.ts'
 import { Sim } from '../src/sim/sim.ts'
-import { audit, runUntil } from './helpers.ts'
+import { audit, runUntil, withData } from './helpers.ts'
 
 const lineCost = basicLine.reduce((n, [k]) => n + gameData.objects[k].price, 0)
 const game = (seed = 1) => new Sim({ seed, sandbox: false })
+const locked = () => new Sim({ seed: 1, sandbox: false, data: withData((d) => { d.unlockAll = 0 }) })
 const pay = (sim: Sim) => basicLine.map(([kind, x, y, rot, flip]) => {
   if (kind === 'gate') return sim.build([[kind, x, y]])[0]
   const r = sim.execute({ type: 'place', kind, x, y, rot, flip })
@@ -83,7 +84,7 @@ test('parcela ani boxy nejdou koupit na úkor základní linky', () => {
 })
 
 test('třídění se odemkne s druhou společností', () => {
-  const sim = game()
+  const sim = locked()
   const w = sim.world
   for (const kind of ['merger', 'splitter', 'crossing'] as Kind[]) {
     expect(sim.execute({ type: 'place', kind, x: 1, y: 1 })).toEqual({ ok: false, error: 'locked' })
@@ -96,19 +97,34 @@ test('třídění se odemkne s druhou společností', () => {
   expect(sim.execute({ type: 'place', kind: 'splitter', x: 1, y: 1 }).ok).toBe(true)
 })
 
-test('nabídky odpovídají reputaci a neopakují se', () => {
-  const sim = game()
+test('nabídky společností přibývají s reputací, odemčená hra nabídne hned všechny', () => {
+  const sim = locked()
   const w = sim.world
-  for (const reputation of [0, 60, 160, 500]) {
+  for (const [reputation, count] of [[0, 0], [60, 1], [160, 2], [500, 3]]) {
     w.reputation = reputation
     w.tick = 12_000 - 1
     sim.step()
-    expect(w.offers.length).toBeLessThanOrEqual(3)
-    for (const c of w.offers) expect(contractDefs[c.kind].reputation).toBeLessThanOrEqual(reputation)
-    const keys = [...w.offers, ...w.contracts].map((c) => `${c.kind} ${c.airline}`)
-    expect(new Set(keys).size).toBe(keys.length)
+    expect(w.offers).toHaveLength(count)
+    for (const c of w.offers) {
+      expect(airlines[c.airline].reputation).toBeLessThanOrEqual(reputation)
+      expect(c.kind).toBe(airlines[c.airline].kind)
+    }
   }
-  expect(w.offers).toHaveLength(3)
+  expect(game().world.offers.map((c) => c.airline)).toEqual([1, 2, 3])
+})
+
+test('výběrem společnosti u gatu se uzavře smlouva', () => {
+  const sim = game()
+  const w = sim.world
+  const [a, b] = w.ofKind('gate')
+  expect(sim.execute({ type: 'assign', id: a.id, airline: 2 }).ok).toBe(true)
+  expect(w.contracts.map((c) => c.airline)).toEqual([0, 2])
+  expect(w.offers.map((c) => c.airline)).toEqual([1, 3])
+  expect(sim.execute({ type: 'assign', id: b.id, airline: 2 }).ok).toBe(true)
+  expect(w.contracts).toHaveLength(2)
+  // Bez dostatečné reputace zamčená hra společnost nepustí.
+  const strict = locked()
+  expect(strict.execute({ type: 'assign', id: strict.world.ofKind('gate')[0].id, airline: 3 })).toEqual({ ok: false, error: 'reputation' })
 })
 
 test('ukončený kontrakt dokončí ohlášený let a nový už nepošle', () => {

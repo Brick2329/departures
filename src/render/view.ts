@@ -1,12 +1,14 @@
-import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js'
 import type { GameData } from '../data/game.ts'
 import type { MapObject, ObjectStatus } from '../worker/protocol.ts'
 import { Atlas } from './atlas.ts'
 import { Batch } from './batch.ts'
-import { areaOf, Ground, landArea, tileShape, type Area } from './ground.ts'
+import type { Camera } from './gpu.ts'
+import { areaOf, corners, Ground, landArea, type Area } from './ground.ts'
 import { HALF_H, HALF_W, project } from './iso/iso.ts'
 import { JETWAY } from './iso/objects.ts'
+import { ROAD } from './iso/road.ts'
 import { Scene, type Preview } from './scene.ts'
+import { Shapes } from './shapes.ts'
 import { Sprites } from './sprites.ts'
 import { COLORS } from './theme.ts'
 
@@ -24,43 +26,88 @@ const MAX_ZOOM = 2.5
 /** Nad podlahou je potřeba místo na vysoké objekty. */
 const HEADROOM = 60
 
+/** Jak dlouho po poslední změně se ještě kreslí (ms). V pauze pak grafická karta odpočívá. */
+const AWAKE = 400
+/** Kolik času smí ve snímku zabrat kreslení obrázků do zásoby (ms). */
+const PREPARE_MS = 3
+
 export class View {
-  readonly app = new Application()
+  readonly canvas = document.createElement('canvas')
   readonly frameTimes: number[] = []
   /** Kolik práce hlavního vlákna stojí jeden snímek (ms), včetně vykreslení. */
   readonly drawTimes: number[] = []
   readonly atlas = new Atlas()
   readonly batch = new Batch()
-  readonly scene = new Scene(new Sprites(this.atlas))
+  private readonly sprites = new Sprites(this.atlas)
+  readonly scene = new Scene(this.sprites)
+  private gl!: WebGL2RenderingContext
   /** Podlaha a značky na ní. Objekty a lidé jsou v dávce nad nimi. */
-  private readonly floor = new Container()
   private readonly ground = new Ground()
-  private readonly under = new Graphics()
-  private readonly over = new Graphics()
-  private readonly land = new Graphics()
+  private readonly land = new Shapes()
+  private readonly under = new Shapes()
+  private readonly over = new Shapes()
+  private readonly camera: Camera = { x: 0, y: 0, scale: 1, width: 1, height: 1 }
   private origin = { x: 0, y: 0 }
   private data!: GameData
+  private objects: MapObject[] = []
   private lastFrame = 0
+  private awakeTo = 0
+  /** Velikost plátna v bodech stránky a kolik bodů displeje na jeden připadá. */
+  private width = 1
+  private height = 1
+  private ratio = 1
   /** Posun a přiblížení světa na obrazovce. */
   private x = 0
   private y = 0
   private scale = 1
 
-  async init(host: HTMLElement): Promise<void> {
-    await this.app.init({
-      preference: 'webgl', background: COLORS.outside, resizeTo: host, antialias: true,
-      resolution: Math.min(2, window.devicePixelRatio), autoDensity: true, powerPreference: 'high-performance',
+  init(host: HTMLElement): void {
+    // Obrázky mají hladké okraje už nakreslené. Vyhlazování celého plátna by na integrované grafice stálo víc než celá hra.
+    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+    if (!gl) throw new Error('Prohlížeč nepodporuje WebGL 2.')
+    this.gl = gl
+    host.append(this.canvas)
+    this.prepare()
+    this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault())
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.atlas.clear()
+      this.sprites.clear()
+      this.prepare()
+      if (this.data) { this.ground.build(this.data, this.doors()); this.scene.setMap(this.data, this.objects) }
+      this.wake()
     })
-    host.appendChild(this.app.canvas)
-    this.app.stage.eventMode = 'none'
-    this.floor.addChild(this.ground.layer, this.land, this.under)
-    this.app.stage.addChild(this.floor, this.batch.mesh, this.over)
-    this.app.ticker.add(() => this.tick())
-    // PixiJS kreslí s nízkou prioritou, tohle běží až po něm.
-    this.app.ticker.add(() => {
-      this.drawTimes.push(performance.now() - this.lastFrame)
-      if (this.drawTimes.length > 300) this.drawTimes.shift()
-    }, null, UPDATE_PRIORITY.UTILITY)
+    const resize = () => {
+      this.ratio = Math.min(2, window.devicePixelRatio)
+      this.width = host.clientWidth
+      this.height = host.clientHeight
+      this.canvas.width = Math.max(1, Math.round(this.width * this.ratio))
+      this.canvas.height = Math.max(1, Math.round(this.height * this.ratio))
+      this.canvas.style.width = `${this.width}px`
+      this.canvas.style.height = `${this.height}px`
+      // Změna velikosti plátno smaže, překreslit se musí hned.
+      this.wake()
+      this.render(performance.now())
+    }
+    new ResizeObserver(resize).observe(host)
+    resize()
+    const loop = () => { this.tick(); requestAnimationFrame(loop) }
+    requestAnimationFrame(loop)
+  }
+
+  private prepare(): void {
+    const gl = this.gl
+    this.batch.init(gl)
+    const shared = Shapes.program(gl)
+    for (const s of [this.ground, this.land, this.under, this.over]) s.init(gl, shared)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    const c = COLORS.outside
+    gl.clearColor((c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, 1)
+  }
+
+  /** Něco se změnilo, je potřeba kreslit. */
+  private wake(): void {
+    this.awakeTo = performance.now() + AWAKE
   }
 
   private tick(): void {
@@ -70,14 +117,29 @@ export class View {
       if (this.frameTimes.length > 300) this.frameTimes.shift()
     }
     this.lastFrame = now
-    const { width, height } = this.app.screen
-    const s = this.scale
-    for (const c of [this.floor, this.over]) {
-      c.position.set(this.x, this.y)
-      c.scale.set(s)
-    }
-    this.scene.draw(this.batch, now, { left: -this.x / s, top: -this.y / s, right: (width - this.x) / s, bottom: (height - this.y) / s })
-    this.batch.end(this.atlas, this.x, this.y, s, width, height)
+    this.sprites.work(PREPARE_MS)
+    if (now > this.awakeTo) return
+    this.render(now)
+    this.drawTimes.push(performance.now() - now)
+    if (this.drawTimes.length > 300) this.drawTimes.shift()
+  }
+
+  render(now: number): void {
+    const { gl, scale: s, ratio, camera } = this
+    if (gl.isContextLost()) return
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    camera.x = this.x * ratio
+    camera.y = this.y * ratio
+    camera.scale = s * ratio
+    camera.width = this.canvas.width
+    camera.height = this.canvas.height
+    this.scene.draw(this.batch, now, { left: -this.x / s, top: -this.y / s, right: (this.width - this.x) / s, bottom: (this.height - this.y) / s })
+    this.ground.draw(gl, camera)
+    this.land.draw(gl, camera)
+    this.under.draw(gl, camera)
+    this.batch.draw(gl, this.atlas, camera)
+    this.over.draw(gl, camera)
   }
 
   setMap(data: GameData, objects: MapObject[], origin: { x: number; y: number }): void {
@@ -90,22 +152,31 @@ export class View {
     }
     this.origin = origin
     this.data = data
-    this.ground.draw(data, objects)
+    this.objects = objects
+    this.ground.build(data, this.doors())
     this.scene.setMap(data, objects)
+    this.wake()
+  }
+
+  private doors(): number[] {
+    return this.objects.filter((o) => o.kind === 'entrance').map((o) => o.y)
   }
 
   /** Ukáže, kam by sahala nová parcela. */
   previewLand(dir: number | null): void {
     this.land.clear()
-    if (dir !== null) tileShape(this.land, landArea(this.data, dir)).fill({ color: COLORS.good, alpha: 0.35 })
+    if (dir !== null) this.land.fill(corners(landArea(this.data, dir)), COLORS.good, 0.35)
+    this.wake()
   }
 
   setStatus(status: ObjectStatus[], overlay: boolean): void {
     this.scene.setStatus(status, overlay)
+    this.wake()
   }
 
   read(buffer: ArrayBuffer): void {
     this.scene.read(buffer)
+    this.wake()
   }
 
   reset(): void {
@@ -119,28 +190,29 @@ export class View {
     const width = this.data.map.width
     if (selected) {
       const a = areaOf(selected.tiles, width)
-      if (removing) tileShape(over, a).fill({ color: COLORS.jam, alpha: 0.35 })
-      tileShape(over, a, -0.04).stroke({ color: removing ? COLORS.jam : COLORS.text, width: 3 })
+      if (removing) over.fill(corners(a), COLORS.jam, 0.35)
+      over.line(corners(a, -0.04), removing ? COLORS.jam : COLORS.text, 3, true)
     }
     for (const ghost of ghosts) {
       const color = ghost.ok ? COLORS.good : COLORS.jam
-      tileShape(under, areaOf(ghost.tiles, width)).fill({ color, alpha: 0.5 })
+      under.fill(corners(areaOf(ghost.tiles, width)), color, 0.5)
       // Obrys je i přes objekt, aby zákaz nezanikl na obsazeném místě.
-      tileShape(over, areaOf(ghost.tiles, width), 0.03).fill({ color, alpha: ghost.ok ? 0.12 : 0.35 }).stroke({ color, width: 2 })
+      const shape = corners(areaOf(ghost.tiles, width), 0.03)
+      over.fill(shape, color, ghost.ok ? 0.12 : 0.35).line(shape, color, 2, true)
       for (const t of ghost.access) {
         const [x, y] = project((t % width) + 0.5, Math.floor(t / width) + 0.5)
-        under.ellipse(x, y, 10, 5).stroke({ color, width: 2 })
+        under.line(under.ellipse(x, y, 10, 5), color, 2, true)
       }
     }
     if (lane) {
       const color = lane.ok ? COLORS.good : COLORS.jam
       const middle = (t: number) => project((t % width) + 0.5, Math.floor(t / width) + 0.5)
-      for (const t of lane.tiles) tileShape(over, { x: t % width, y: Math.floor(t / width), w: 1, h: 1 }, 0.06).fill({ color, alpha: 0.35 })
-      lane.tiles.forEach((t, k) => (k ? over.lineTo(...middle(t)) : over.moveTo(...middle(t))))
-      over.stroke({ color, width: 3 })
-      if (lane.tiles.length > 0) over.circle(...middle(lane.tiles[0]), 6).fill(color)
+      for (const t of lane.tiles) over.fill(corners({ x: t % width, y: Math.floor(t / width), w: 1, h: 1 }, 0.06), color, 0.35)
+      over.line(lane.tiles.map(middle), color, 3)
+      if (lane.tiles.length > 0) over.fill(over.ellipse(...middle(lane.tiles[0]), 6, 6), color)
     }
     this.scene.setPreviews(ghosts)
+    this.wake()
   }
 
   tileAt(px: number, py: number): { x: number; y: number } {
@@ -164,16 +236,16 @@ export class View {
   /** Obdélník na obrazovce při přiblížení 1, do kterého se vejde celá mapa. */
   private box(): Area {
     const { width, height } = this.data.map
-    // Vpravo dole ještě vedou tubusy k letadlům.
-    const w = width + JETWAY
-    return { x: -height * HALF_W, y: -HEADROOM, w: (w + height) * HALF_W, h: (w + height) * HALF_H + HEADROOM }
+    // Vlevo nahoře vede příjezdová cesta, vpravo dole tubusy k letadlům.
+    const w = ROAD.end + width + JETWAY
+    return { x: -(ROAD.end + height) * HALF_W, y: -ROAD.end * HALF_H - HEADROOM, w: (w + height) * HALF_W, h: (w + height) * HALF_H + HEADROOM }
   }
 
   zoom(factor: number, px: number, py: number): void {
     const old = this.scale
     const b = this.box()
     // Oddálit jde aspoň tak, aby byla vidět celá mapa.
-    const all = Math.min(this.app.screen.width / b.w, this.app.screen.height / b.h)
+    const all = Math.min(this.width / b.w, this.height / b.h)
     const next = Math.min(MAX_ZOOM, Math.max(Math.min(0.4, all * 0.9), old * factor))
     this.x = px - ((px - this.x) * next) / old
     this.y = py - ((py - this.y) * next) / old
@@ -185,7 +257,8 @@ export class View {
   private clamp(): void {
     const b = this.box()
     const s = this.scale
-    const { width, height } = this.app.screen
+    const { width, height } = this
+    this.wake()
     const keep = 120
     this.x = Math.min(width - keep - b.x * s, Math.max(keep - (b.x + b.w) * s, this.x))
     this.y = Math.min(height - keep - b.y * s, Math.max(keep - (b.y + b.h) * s, this.y))
@@ -193,11 +266,12 @@ export class View {
 
   /** Vycentruje mapu do volné plochy mezi panely. */
   fit(insets: { left: number; top: number; right: number; bottom: number }): void {
-    const w = Math.max(200, this.app.screen.width - insets.left - insets.right)
-    const h = Math.max(200, this.app.screen.height - insets.top - insets.bottom)
+    const w = Math.max(200, this.width - insets.left - insets.right)
+    const h = Math.max(200, this.height - insets.top - insets.bottom)
     const b = this.box()
     this.scale = Math.max(0.6, Math.min(1.8, Math.min(w / b.w, h / b.h)))
     this.x = insets.left + w / 2 - (b.x + b.w / 2) * this.scale
     this.y = insets.top + h / 2 - (b.y + b.h / 2) * this.scale
+    this.wake()
   }
 }

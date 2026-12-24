@@ -1,9 +1,10 @@
 import { airlines } from '../data/airlines.ts'
 import { contractDefs, type Contract } from '../data/contracts.ts'
 import type { Kind } from '../data/objects.ts'
-import { FILTER_ALERT, Problem, Stage } from '../sim/state.ts'
+import { shopName } from '../render/iso/shops.ts'
+import { FILTER_ALERT, PorterState, Problem, Stage } from '../sim/state.ts'
 import type { BuildError } from '../sim/world/build.ts'
-import { gameData, type GameData } from '../data/game.ts'
+import type { GameData } from '../data/game.ts'
 import type { Info, MapObject } from '../worker/protocol.ts'
 import { button, byId, el, logo } from './dom.ts'
 import { loadOf } from './load.ts'
@@ -37,15 +38,15 @@ const NO_PATH = ['K přepážce', 'K odkládací zóně', 'K rámu', 'K vyzvedá
 const STEPS: [Kind | 'bags', string][] = [
   ['gate', 'Společnost pro gate'], ['counter', 'Přepážka'], ['deposit', 'Odkládací zóna'], ['returns', 'Vratný bod boxů'], ['xray', 'Rentgen ve stěně'],
   ['reclaim', 'Vyzvedávací zóna'], ['belt', 'Pásy mezi nimi'], ['frame', 'Rám ve stěně'],
-  ['tunnel', 'Tunel kufrů ve stěně'], ['bags', 'Pás kufrů od přepážky k nakládce'],
+  ['bags', 'Pás kufrů od přepážky k nakládce'],
 ]
 const HINTS: Partial<Record<Kind | 'bags', string>> = {
   belt: 'Táhni myší od odkládání k rentgenu a od rentgenu k vyzvednutí.',
   xray: 'Přilne ke stěně. Boxy přijímá ze strany haly a pouští je na stranu gatů.',
   returns: 'Dej ho k odkládání. Bere si odtud boxy a nosič je sem vozí zpátky.',
-  tunnel: 'Přilne ke stěně. Projedou jím jen odbavené kufry.',
   gate: 'Gaty jsou vpravo dole na kraji. Klikni na prázdný gate a vyber společnost.',
-  bags: 'Táhni od přepážky k tunelu a od tunelu k nákladovému otvoru vedle gatu.',
+  counter: 'Pás v přepážce se sám otočí na tu stranu, kam napojíš další.',
+  bags: 'Vyber Pás a táhni od přepážky přes stěnu až k nákladovému otvoru vedle gatu. Tunel ve stěně vznikne sám.',
   frame: 'Přilne ke stěně. Cestující jím projdou zleva doprava.',
 }
 
@@ -54,6 +55,7 @@ const ISSUES = {
   belt: 'Není spojená pásem přes rentgen s vyzvednutím.',
   returns: 'Nemá v dosahu vratný bod boxů.',
   deposit: 'V dosahu není žádná odkládací zóna.',
+  feed: 'Nic nekontroluje. Musí do ní vést pás z rentgenu a z ní dál k vyzvednutí.',
 }
 
 export interface PanelActions {
@@ -76,6 +78,9 @@ export interface PanelActions {
   exportGame: () => void
   importGame: (file: File) => void
 }
+
+/** Doba v herních sekundách tak, jak se čte. */
+const minutes = (seconds: number): string => (seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`)
 
 const TABS = ['contracts', 'land', 'menu'] as const
 export type Tab = (typeof TABS)[number]
@@ -200,6 +205,8 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
     const gates = objects.filter((o) => o.kind === 'gate')
     this.updateBoard(info, gates.map((g) => g.id))
     this.updateInspector(info, selected, objects, data)
+    const lost = new Map(info.status.filter((s) => s.held > 0).map((s) => [s.id, s.held]))
+    const held = (kind: Kind) => (lost.size === 0 ? 0 : objects.reduce((n, o) => n + (o.kind === kind ? lost.get(o.id) ?? 0 : 0), 0))
 
     const warnings: string[] = []
     this.problems = info.blockers.flatMap((b) => {
@@ -217,6 +224,12 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
     for (const a of new Set(info.contracts.map((c) => c.airline))) {
       if (gates.length > 0 && !gates.some((g) => g.airline === a)) warnings.push(`${airlines[a].name} nemá gate, její lety nepřiletí`)
     }
+    gates.forEach((g, i) => {
+      if (g.airline >= 0 && !g.fed) warnings.push(`Ke gatu ${i + 1} nevede pás kufrů od přepážky ${airlines[g.airline].name}, lety sem nepřiletí`)
+    })
+    // Zdržení se připomene, až když je znát, a jen dokud na něj není stavba.
+    if (held('xray') > 120 && !objects.some((o) => o.kind === 'check')) warnings.push(`Podezřelé boxy dnes zdržely rentgen o ${minutes(held('xray'))}. Pomůže dodatečná kontrola`)
+    if (held('frame') > 180 && !objects.some((o) => o.kind === 'search')) warnings.push(`Pípání dnes zdrželo rám o ${minutes(held('frame'))}. Pomůže stanoviště prohlídky`)
     this.warnings = warnings.slice(0, 3)
     const last = info.departures[info.departures.length - 1]
     if (last) this.say(`Let ${flightCode(last.airline, last.flight)} odletěl, +${czk(last.reward)}, spokojených ${last.happy} %`, 'good')
@@ -277,6 +290,8 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
     if (data.objects[o.kind].wage) facts.push(['Mzda za den', czk(s.wage)])
     if (data.upgrades[o.kind]) facts.push(['Vylepšení', `${s.level} z ${data.upgrades[o.kind]!.length}`])
     const st = info.status.find((x) => x.id === o.id)
+    if (s.porter) facts.push(['Nosič', s.porter.load > 0 ? `veze ${s.porter.load} boxů` : s.porter.state === PorterState.IDLE ? 'čeká na boxy' : s.porter.state === PorterState.FETCH ? 'jde pro boxy' : 'vrací se'])
+    if (st && st.held >= 1) facts.push(['Zdržení prověřováním dnes', minutes(st.held)])
     if (o.kind === 'returns') facts.push(['Připravené boxy', String(st?.trays ?? 0)], ['Boxů ve skladu', String(info.trays.loose)])
     if (o.kind === 'reclaim') facts.push(['Prázdné boxy k odvozu', String(st?.trays ?? 0)])
     if (st && o.kind !== 'entrance') {
@@ -286,10 +301,10 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
     // Tlačítka zůstávají stejná, jinak by se kliknutí mohlo ztratit při obnovení.
     const free = (o.kind === 'gate' || o.kind === 'loader') && o.airline < 0
     const companies = [...new Set([...info.contracts.map((c) => c.airline), ...(o.airline >= 0 ? [o.airline] : []), ...(airlines[o.filter] ? [o.filter] : [])])].sort()
-    if (this.changed('inspector', [o.id, o.rot, o.airline, o.filter, o.filterOut, companies, info.sandbox, o.lane.length > 0, s.value, s.upgrade, info.sandbox || !s.upgrade || s.upgrade.price <= info.money])) {
+    if (this.changed('inspector', [o.id, o.rot, o.airline, o.filter, o.filterOut, companies, info.contracts.map((c) => c.id), info.offers.map((c) => c.id), info.sandbox, o.lane.length > 0, s.value, s.upgrade, info.sandbox || !s.upgrade || s.upgrade.price <= info.money])) {
       const fixed = ['xray', 'frame', 'returns', 'tunnel', 'chute'].includes(o.kind)
       box.replaceChildren(
-        el('h2', {}, NAMES[o.kind]), el('div', {}), ...this.choices(o, companies), ...this.upgradeCard(info, free),
+        el('h2', {}, shopName(o.kind, o.look) ?? NAMES[o.kind]), el('div', {}), ...(o.kind === 'gate' ? this.gateChoices(o, info) : this.choices(o, companies)), ...this.upgradeCard(info, free),
         el('div', { className: 'row', hidden: data.objects[o.kind].fixed === true },
           fixed ? null : button('Otočit (R)', this.actions.rotate),
           button('Přesunout (M)', this.actions.move),
@@ -299,17 +314,31 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
       )
     }
     box.children[1].replaceChildren(
-      ...(free ? [el('p', {}, o.kind === 'gate' ? 'Gate je volný. Vyber, pro kterou společnost ho vyhradíš.' : 'Nakládka patří gatu vedle. Nejdřív vyber společnost jemu.')] : o.usable ? [] : [el('p', { className: 'bad' }, ISSUES[o.issue ?? 'space'])]),
-      ...this.advice(o, objects).map((t) => el('p', { className: 'small' }, t)),
+      ...(free ? [el('p', {}, o.kind === 'gate' ? 'Gate je volný. Vyber společnost, smlouva s ní se uzavře sama.' : 'Nakládka patří gatu vedle. Nejdřív vyber společnost jemu.')] : o.usable ? [] : [el('p', { className: 'bad' }, ISSUES[o.issue ?? 'space'])]),
+      ...(o.kind === 'gate' && !free && !o.fed ? [el('p', { className: 'bad' }, `Nevede sem pás kufrů od přepážky ${airlines[o.airline].name}. Dokud ho nenapojíš na nákladový otvor vedle gatu, žádný let nepřiletí.`)] : []),
+      ...this.advice(o, objects, st?.held ?? 0).map((t) => el('p', { className: 'small' }, t)),
       el('dl', {}, ...(free ? [] : facts).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
     )
   }
 
   /** Co objekt brzdí a jak to hráč vyřeší. */
-  private advice(o: MapObject, objects: MapObject[]): string[] {
+  private advice(o: MapObject, objects: MapObject[], held: number): string[] {
     const has = (k: Kind) => objects.some((x) => x.kind === k)
-    if (o.kind === 'xray' && !has('check')) return ['Podezřelý box teď otevírá obsluha na místě a rentgen stojí. Pomůže dodatečná kontrola na odbočce za ním.']
-    if (o.kind === 'frame' && !has('search')) return ['Když rám pípne, prověřuje člověka obsluha na místě a rám stojí. Pomůže stanoviště prohlídky za ním.']
+    const lost = held >= 1 ? ` Dnes to stálo ${minutes(held)}.` : ''
+    if (o.kind === 'xray') {
+      return [has('check') ? 'Podezřelé boxy otevře dodatečná kontrola a rentgen na ně nečeká.'
+        : `Část boxů vyjde jako podezřelá. Obsluha je otevře na místě a rentgen zatím stojí.${lost} S dodatečnou kontrolou na odbočce by jel dál.`]
+    }
+    if (o.kind === 'frame') {
+      return [has('search') ? 'Na koho rám pípne, ten jde na stanoviště prohlídky a rám pokračuje.'
+        : `Když rám pípne, obsluha prověřuje člověka na místě a rám stojí.${lost} Pomůže stanoviště prohlídky za ním.`]
+    }
+    if (o.kind === 'check') return ['Otevírá podezřelé boxy místo rentgenu, aby nestál. Dej ji na jednu větev rozdělovače za rentgenem, podezřelé sem pošle sám. Nejvíc pomůže u dálkových letů a dovolené.']
+    if (o.kind === 'splitter' && o.screens) return ['Za jednou větví je dodatečná kontrola. Podezřelé boxy tam jedou samy, ostatní druhou větví.']
+    if (o.kind === 'counter' && !o.bags) return ['Napoj na ni pás z kterékoli strany, směr si přizpůsobí sama.']
+    if (o.kind === 'tunnel') return ['Vznikl sám, protože pás vede přes stěnu. Projedou jím jen odbavené kufry.']
+    if (o.kind === 'chute') return ['Vznikl sám, protože pás vede přes stěnu zpátky do haly. Vozí prázdné boxy k vratnému bodu místo nosiče.']
+    if (o.kind === 'returns') return ['Nosič vyrazí, když je u vyzvednutí co vzít a tady je místo. Odkládání bere boxy z nejplnějšího bodu v dosahu.']
     if (o.kind === 'shop') return ['Nakupuje ten, komu po kontrole zbyl volný čas. Nejlíp je vidět cestou ke gatu.']
     return []
   }
@@ -323,7 +352,23 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
     return [el('h3', {}, u.name), el('p', { className: 'small' }, u.text), el('div', { className: 'stack' }, buy)]
   }
 
-  /** Výběr společnosti u přepážky a gatu, filtr u rozdělovače. */
+  /** Všechny společnosti a na co se zaměřují. Výběrem se uzavře smlouva. */
+  private gateChoices(o: MapObject, info: Info): HTMLElement[] {
+    const cards = airlines.map((a, i) => {
+      const c = info.contracts.find((x) => x.airline === i) ?? info.offers.find((x) => x.airline === i)
+      const b = button(null, () => this.actions.assign(i))
+      b.className = 'company'
+      b.disabled = !c && !info.sandbox && o.airline !== i
+      b.setAttribute('aria-pressed', String(o.airline === i))
+      b.append(el('header', {}, logo(a), a.name, el('span', {}, contractDefs[c?.kind ?? a.kind].name.toLowerCase())), el('p', {}, b.disabled ? `Nabídne smlouvu od reputace ${a.reputation}.` : a.focus))
+      if (c) b.append(el('p', {}, `${c.passengers} lidí, kufr ${c.bagShare} %, let za `, el('b', {}, czk(c.reward * c.passengers))))
+      return b
+    })
+    return [el('h3', {}, 'Společnost'), el('div', { className: 'companies' }, ...cards,
+      o.airline >= 0 ? button('Uvolnit gate', () => this.actions.assign(-1)) : null)]
+  }
+
+  /** Výběr společnosti u přepážky, filtr u rozdělovače. */
   private choices(o: MapObject, companies: number[]): HTMLElement[] {
     const pick = (name: string, a: number, on: boolean, act: () => void) => {
       const b = button(airlines[a] ? logo(airlines[a]) : null, act)
@@ -331,10 +376,9 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
       b.setAttribute('aria-pressed', String(on))
       return b
     }
-    if (o.kind === 'counter' || o.kind === 'gate') {
+    if (o.kind === 'counter') {
       return [el('h3', {}, 'Společnost'), el('div', { className: 'choice' },
-        ...companies.map((a) => pick(airlines[a].name, a, o.airline === a, () => this.actions.assign(a))),
-        o.kind === 'gate' && o.airline >= 0 ? pick('Uvolnit gate', -1, false, () => this.actions.assign(-1)) : null)]
+        ...companies.map((a) => pick(airlines[a].name, a, o.airline === a, () => this.actions.assign(a))))]
     }
     if (o.kind === 'loader' && airlines[o.airline]) {
       return [el('div', { className: 'choice' }, logo(airlines[o.airline]), `${airlines[o.airline].name}, podle gatu`)]
@@ -359,17 +403,17 @@ el('p', { className: 'legend' }, `Den ${info.day}, na letišti ${info.people} li
       el('header', {}, logo(airlines[c.airline]), `${airlines[c.airline].name}, ${contractDefs[c.kind].name.toLowerCase()}`),
       el('p', {}, el('b', {}, czk(c.reward * c.passengers)), ` za let, ${c.passengers} lidí`),
       el('p', {}, `Kufr má ${c.bagShare} % lidí, boxů ${c.boxesMin}–${c.boxesMax} na osobu`),
-      el('p', { className: 'small' }, `${contractDefs[c.kind].note}.`), act)
-    const next = [...Object.values(contractDefs).map((d) => [d.reputation, `kontrakt ${d.name}`] as const), ...airlines.map((a) => [a.reputation, a.name] as const), ...(Object.keys(gameData.objects) as Kind[]).map((k) => [gameData.objects[k].reputation ?? 0, NAMES[k].toLowerCase()] as const)]
-      .filter(([r]) => r > info.reputation).sort((a, b) => a[0] - b[0])[0]
+      el('p', { className: 'small' }, airlines[c.airline].kind === c.kind ? airlines[c.airline].focus : `${contractDefs[c.kind].note}.`),
+      el('p', { className: 'small' }, `Podezřelých boxů ${c.alarm} %.`), act)
+    const next = airlines.map((a, i) => ({ a, i })).filter(({ i }) => ![...info.contracts, ...info.offers].some((c) => c.airline === i)).sort((x, y) => x.a.reputation - y.a.reputation)[0]?.a
     box.replaceChildren(
       el('h2', {}, 'Kontrakty'),
       ...(info.contracts.length ? [] : [el('p', {}, 'Žádný kontrakt neběží. Přijmi některou z nabídek.')]),
       ...info.contracts.map((c) => card(c, button('Ukončit', () => this.actions.endContract(c.id)))),
       el('h3', {}, 'Nabídky'),
-      ...(info.offers.length ? [] : [el('p', { className: 'small' }, 'Další nabídky přijdou s vyšší reputací.')]),
+      ...(info.offers.length ? [] : [el('p', { className: 'small' }, next ? 'Další nabídky přijdou s vyšší reputací.' : 'Smlouvu máš se všemi.')]),
       ...info.offers.map((c) => card(c, button('Přijmout', () => this.actions.accept(c.id)))),
-      el('p', { className: 'small' }, (next ? `Při reputaci ${next[0]}: ${next[1]}. ` : '') + 'Nabídky se mění každý herní den. Každá společnost potřebuje svou přepážku a gate s pásem kufrů.'),
+      el('p', { className: 'small' }, (next ? `Při reputaci ${next.reputation} se ozve ${next.name}. ` : '') + 'Odměna v nabídce se mění každý herní den. Každá společnost potřebuje svou přepážku a gate s pásem kufrů.'),
     )
   }
 

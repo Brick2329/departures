@@ -113,6 +113,14 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 #inspector .stack { margin-bottom: 10px; }
 #inspector .choice button { display: flex; gap: 6px; align-items: center; padding: 4px 8px; }
 
+#inspector { max-height: calc(100vh - 330px); overflow: auto; }
+#inspector .companies { display: grid; gap: 6px; margin-bottom: 10px; }
+.company { text-align: left; display: grid; gap: 2px; padding: 7px 9px; font-size: 12px; }
+.company header { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; }
+.company header span { margin-left: auto; font-weight: 400; font-size: 12px; opacity: 0.8; }
+.company p { margin: 0; opacity: 0.85; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+
 @media (max-width: 1240px) {
   #left { width: 232px; } #side { width: 276px; }
   #top .extra { display: none; } #top { gap: 8px; font-size: 12px; padding: 0 10px; } #top h1 { display: none; } #top button { padding: 4px 6px; } #top .stat b { font-size: 13px; }

@@ -64,5 +64,5 @@ export const objects: Record<Kind, ObjectDef> = {
   // Ruční prohlídka toho, na koho rám pípl.
   search: { length: 1, width: 1, zone: 'secure', seconds: 12, slots: 1, queue: 4, staff: 1, wage: 800, price: 1800, reputation: 24 },
   // Průchod ve stěně pro prázdné boxy, vede zpátky do veřejné části. První pole je za stěnou, druhé v ní.
-  chute: { length: 2, width: 1, zone: 'wall', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 2500, reputation: 96 },
+  chute: { length: 2, width: 1, zone: 'wall', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 2500 },
 }

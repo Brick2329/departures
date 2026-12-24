@@ -2,6 +2,8 @@ import { makeFields } from '../pool.ts'
 import { onLine, serviceTicks, upgradeOf } from '../world/level.ts'
 import { ALERT_MASK, BAG_MASK, CELL_KEYS, EMPTY_BIT, FILTER_ALERT, Item, itemBit, Loc, toTicks, TRAY_MASK, type GameObject, type World } from '../state.ts'
 import { accessDir, direction, distance, step } from '../world/geometry.ts'
+import { counterExit } from '../world/orient.ts'
+import { gateOf } from '../world/queues.ts'
 
 /** Místo vstupní buňky: věci vyložené přímo ve stanici. */
 export const LOCAL = -2
@@ -168,6 +170,9 @@ function link(w: World): void {
       if (c.in0[o.cell] !== -1) return
       c.dir[o.cell] = dir
       connect(src, o.cell, slot)
+    } else if ((o.kind === 'tunnel' || o.kind === 'chute') && tile === o.tiles[0] && !against) {
+      // Do tunelu smí pás zatočit až těsně před stěnou.
+      if (c.in0[o.cell] === -1) connect(src, o.cell, slot)
     } else if (dir === o.rot && tile === o.tiles[0]) {
       connect(src, o.cell, slot)
     }
@@ -185,7 +190,9 @@ function link(w: World): void {
     if (o.kind === 'deposit' || o.kind === 'loader') addInput(w, last, LOCAL)
     if (o.kind === 'counter') { connect(last + 1, last, 0); addInput(w, last + 1, LOCAL) }
     if (o.kind === 'reclaim' || o.kind === 'loader' || o.kind === 'returns') continue
-    propose(last, o.rot, 0)
+    const out = o.kind === 'counter' ? counterExit(w, o) : o.rot
+    if (out !== o.rot) { c.dir[last] = out; c.bend[last] = 1 }
+    propose(last, out, 0)
     if (o.kind === 'splitter') {
       propose(last, (o.rot + 1) % 4, 1)
       propose(last, (o.rot + 3) % 4, 2)
@@ -232,9 +239,57 @@ function order(w: World): void {
   }
   w.cellOrder = out
 
+  markScreens(w)
   markReach(w)
+  markFed(w)
   for (const o of w.ofKind('deposit')) {
     if (o.usable && !leads(w, o, TRAY_MASK)) { o.usable = false; o.issue = 'belt' }
+  }
+}
+
+/** Rozdělovač bez filtru, za kterým je v jedné větvi dodatečná kontrola, do ní sám posílá jen podezřelé boxy. */
+function markScreens(w: World): void {
+  const c = w.cells
+  for (const o of w.ofKind('splitter')) {
+    c.screen[o.cell] = 0
+    if (o.filter >= 0) continue
+    const outs = [c.out0[o.cell], c.out1[o.cell], c.out2[o.cell]].filter((i) => i >= 0)
+    const checked = outs.filter((out) => {
+      for (let i = out, n = 0; i >= 0 && n < w.cellCount; i = c.next[i], n++) {
+        const kind = w.objects.get(c.obj[i])!.kind
+        if (kind === 'check') return true
+        if (kind === 'merger' || kind === 'splitter') return false
+      }
+      return false
+    })
+    if (checked.length > 0 && checked.length < outs.length) c.screen[o.cell] = checked[0] + 1
+  }
+}
+
+/** Dojede do buňky věc z objektu, který hledáme? Jde proti směru pásů. */
+function comesFrom(w: World, cell: number, bit: number, wanted: (o: GameObject) => boolean): boolean {
+  const c = w.cells
+  const seen = new Set([cell])
+  for (const i of seen) {
+    if (wanted(w.objects.get(c.obj[i])!)) return true
+    for (const src of [c.in0[i], c.in1[i], c.in2[i]]) {
+      if (src >= 0 && c.takes[src] & bit && (!c.split[src] || branchMask(w, src, i) & bit)) seen.add(src)
+    }
+  }
+  return false
+}
+
+/** Ke kterým gatům vede pás kufrů a ke kterým kontrolám pás z rentgenu. */
+function markFed(w: World): void {
+  for (const g of w.ofKind('gate')) g.fed = false
+  for (const o of w.ofKind('loader')) {
+    o.fed = o.usable && comesFrom(w, o.cell, itemBit(Item.BAG, o.airline), (x) => x.kind === 'counter' && x.airline === o.airline)
+    const gate = gateOf(w, o)
+    if (gate) gate.fed = o.fed
+  }
+  for (const o of w.ofKind('check')) {
+    o.usable = leads(w, o, TRAY_MASK) && comesFrom(w, o.cell, ALERT_MASK, (x) => x.kind === 'xray')
+    o.issue = o.usable ? null : 'feed'
   }
 }
 
@@ -270,7 +325,7 @@ function markReach(w: World): void {
 export function branchMask(w: World, splitter: number, out: number): number {
   const c = w.cells
   const o = w.objects.get(c.obj[splitter])!
-  if (o.filter < 0) return -1
+  if (o.filter < 0) return c.screen[splitter] === 0 ? -1 : c.screen[splitter] - 1 === out ? ALERT_MASK : ~ALERT_MASK
   const own = o.filter === FILTER_ALERT ? ALERT_MASK : itemBit(Item.TRAY, o.filter) | itemBit(Item.BAG, o.filter) | itemBit(Item.ALERT, o.filter)
   const chosen = o.filterOut === 0 ? c.out0[splitter] : o.filterOut === 1 ? c.out1[splitter] : c.out2[splitter]
   return out === chosen ? own : ~own

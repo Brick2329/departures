@@ -102,6 +102,8 @@ test.each(Array.from({ length: 24 }, (_, i) => i + 1))('náhodná hra se třemi 
   // Společnosti se u jediné přepážky střídají: lidé bez ní drží vchod i ostatním.
   for (let round = 0; round < 60 && w.flights.size > 0; round++) {
     for (const id of [ids[0], ids.at(-1)!]) expect(sim.execute({ type: 'assign', id, airline: round % 3 }).ok).toBe(true)
+    // Přidělením gatu se smlouva uzavře sama, tady už ale nové lety nechceme.
+    w.contracts = []
     sim.step(4000)
   }
   expect(w.flights.size).toBe(0)

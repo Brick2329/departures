@@ -30,7 +30,8 @@ function announce(w: World, g: GameObject): void {
   if (g.timer > 0) { g.timer--; return }
   // Kontrakty jedné společnosti se u jejích gatů střídají.
   let c: Contract | null = null
-  for (const x of w.contracts) if (x.airline === g.airline && (!c || x.lastFlight < c.lastFlight)) c = x
+  // Na gate bez pásu kufrů let nepřiletí, jen kdyby nikdo kufr neměl.
+  for (const x of w.contracts) if (x.airline === g.airline && (g.fed || x.bagShare === 0) && (!c || x.lastFlight < c.lastFlight)) c = x
   if (!c) return
   c.lastFlight = w.tick
   const f: Flight = {

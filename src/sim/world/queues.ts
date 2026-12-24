@@ -4,7 +4,7 @@ import type { Kind } from '../../data/objects.ts'
 import { accessDir, accessTiles, inMap, side, step } from './geometry.ts'
 
 /** Gate, ke kterému nakládka patří: stojí hned vedle ní. */
-function gateOf(w: World, loader: GameObject): GameObject | null {
+export function gateOf(w: World, loader: GameObject): GameObject | null {
   for (const d of [1, 3]) {
     const n = step(w, loader.tiles[0], d)
     const o = n < 0 ? undefined : w.objects.get(w.objectAt[n])
@@ -78,6 +78,8 @@ export function rebuildQueues(w: World): void {
     }
     const both = upgradeOf(w, o)?.bothSides === true
     o.spots = [...accessTiles(w, o.kind, o.tiles, o.rot, o.flip), ...(both ? accessTiles(w, o.kind, o.tiles, o.rot, !o.flip) : [])].filter((t) => w.walkable[t] && w.objectAt[t] === 0)
+    // V obchodě se stojí uvnitř, zvenku musí být kudy vejít.
+    if (o.kind === 'shop' && o.spots.length > 0) o.spots = o.tiles.slice(o.length)
     while (o.slots.length < slotsOf(w, o)) o.slots.push(-1)
     w.reserve(o)
     o.usable = o.spots.length > 0

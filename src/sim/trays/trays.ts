@@ -3,11 +3,11 @@ import { staffFieldOf, staffPath } from '../world/flow.ts'
 import { rackSize } from '../world/level.ts'
 import { distance } from '../world/geometry.ts'
 
-/** Vratné body, ze kterých odkládací zóna bere boxy. Nejbližší první. */
+/** Vratné body, ze kterých odkládací zóna bere boxy. Nejplnější první, aby se dva body střídaly a oba nosiči měli práci. */
 function returnsNear(w: World, deposit: GameObject): GameObject[] {
   return w.ofKind('returns')
     .filter((r) => r.usable && gap(w, r, deposit) <= w.data.returnRange)
-    .sort((a, b) => gap(w, a, deposit) - gap(w, b, deposit) || a.id - b.id)
+    .sort((a, b) => b.trays - a.trays || gap(w, a, deposit) - gap(w, b, deposit) || a.id - b.id)
 }
 
 function gap(w: World, r: GameObject, deposit: GameObject): number {
@@ -168,6 +168,8 @@ function findWork(w: World, r: GameObject, h: Porter): void {
     if (!o.usable || o.trays === 0) continue
     const field = staffFieldOf(w, o)
     if (field[h.tile] < 0) continue
+    // Volný nosič od prázdnějšího bodu má přednost, jinak by jezdil pořád ten samý.
+    if (w.ofKind('returns').some((x) => x !== r && x.usable && x.trays < r.trays && x.porter?.state === PorterState.IDLE && field[x.porter.tile] >= 0)) continue
     let left = o.trays
     for (const other of w.ofKind('returns')) {
       if (other !== r && other.porter?.state === PorterState.FETCH && other.porter.target === o.id) left -= carry

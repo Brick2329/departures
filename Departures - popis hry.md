@@ -53,13 +53,18 @@ Letadlo odletí, když jsou na palubě všichni cestující i všechny jejich od
 
 - **Spojka** slučuje 2–3 pásy do jednoho, například dvě odkládací zóny k jednomu rentgenu. Vstupy se střídají.
 - **Rozdělovač** dělí 1 pás na 2–3, například z jednoho rentgenu do dvou vyzvedávacích zón. Ve výchozím režimu posílá věci do volné větve a jejich majitel jde za nimi.
+- Když je za jednou větví rozdělovače dodatečná kontrola, posílá do ní sám jen podezřelé boxy a ostatní druhou větví.
 - **Filtr** na rozdělovači třídí podle barvy a loga společnosti nebo podle výsledku kontroly (podezřelé boxy). Ostatní jde druhou větví. Podezřelý box jede dál sám, majitel počká na všechny.
 - **Křížení** (most nebo tunel) vede jeden pás přes druhý bez propojení.
 - **Podjezd** vede pás pod podlahou, takže přes něj přejdou lidé.
 
 ### Odbavená zavazadla
 
-Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou po vlastních pásech na **nakládku**, otvor ve vnější stěně vedle gatu. Nakládka se nestaví, patří ke gatu a převezme jeho společnost. Kufr má barvu své společnosti a hráč kufry slučuje a třídí filtrem podle barvy. Gate patří vždy jedné společnosti, takže barva určuje i cílovou nakládku. Bez všech kufrů letadlo neodletí.
+Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou po vlastních pásech na **nakládku**, otvor ve vnější stěně vedle gatu. Nakládka se nestaví, patří ke gatu a převezme jeho společnost. Kufr má barvu své společnosti a hráč kufry slučuje a třídí filtrem podle barvy. Gate patří vždy jedné společnosti, takže barva určuje i cílovou nakládku. Bez všech kufrů letadlo neodletí. Na gate, ke kterému nevede pás kufrů od přepážky jeho společnosti, žádný let nepřiletí a hra to hráči ohlásí.
+
+Přepážka nemá pevný směr. Její pás se sám otočí na tu stranu, kam hráč napojí další.
+
+Tunel ve stěně se nestaví zvlášť. Vznikne sám tam, kde hráč přetáhne pás přes stěnu: ven z haly pro odbavené kufry, zpátky do haly pro prázdné boxy.
 
 ## Objekty, boxy a zaměstnanci
 
@@ -74,19 +79,19 @@ Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou 
 | Rentgen | kontroluje věci | 1 | 6 s na kus | rychlost, méně falešných poplachů |
 | Magnetický rám | kontroluje osoby, každý se v něm zastaví s rozpaženýma rukama | 1 | 3,5 s | méně pípnutí, kratší průchod |
 | Ruční prohlídka | osoby po pípnutí | 1 | 12 s | rychlost |
-| Dodatečná kontrola | podezřelá zavazadla | 1 | 15 s | rychlost |
+| Dodatečná kontrola | otevírá podezřelá zavazadla místo rentgenu, aby nestál | 1 | 15 s | rychlost |
 | Vyzvedávací zóna | sbalení věcí | ne | 8 s | přístup z obou stran, až 4 místa |
 | Vratný bod boxů | zásoba u odkládací zóny | 1 | – | větší kapacita |
 | Gate | čekání a nástup | 1 | – | větší letadla |
-| Obchod | příjem z volného času | 1 | 15 s | vyšší útrata |
+| Obchod | příjem z volného času, bez dveří, nakupuje se uvnitř | 1 | 15 s | vyšší útrata |
 | Spojka / rozdělovač | slučuje, dělí a třídí pásy | ne | rychlost pásu | rychlost s celým úsekem |
 | Nakládka zavazadel | nakládá odbavené kufry u gatu | 1 | 3 s na kus | rychlost |
-| Tunel pro zavazadla | kontroluje odbavené kufry ve stěně | ne | 4 s na kus | rychlost |
-| Vratný tunel | vede prázdné boxy stěnou zpátky | ne | rychlost pásu | rychlost |
+| Tunel kufrů | vznikne s pásem přes stěnu, kontroluje odbavené kufry | ne | 4 s na kus | rychlost |
+| Tunel boxů | vznikne s pásem přes stěnu zpátky, vede prázdné boxy | ne | rychlost pásu | rychlost |
 
 ### Boxy
 
-Boxů je omezený počet, na začátku 20, další se kupují. Nosič boxů je převáží po 5 z výstupní zóny k odkládací. Když boxy dojdou, odkládání stojí. Když se hromadí na výstupu, zablokují pás. Místo nosiče může boxy vracet pás: vede od konce vyzvedávací zóny přes vratný tunel ve stěně až k vratnému bodu. Prostor pro něj si hráč musí vyřešit sám.
+Boxů je omezený počet, na začátku 20, další se kupují. Nosič boxů je převáží po 5 z výstupní zóny k odkládací. Když boxy dojdou, odkládání stojí. Když se hromadí na výstupu, zablokují pás. Místo nosiče může boxy vracet pás: vede od konce vyzvedávací zóny přes stěnu až k vratnému bodu. Prostor pro něj si hráč musí vyřešit sám. Když je v dosahu odkládání víc vratných bodů, berou se boxy z nejplnějšího a nosiči si práci dělí.
 
 ### Vylepšení
 
@@ -101,7 +106,7 @@ Zaměstnanec patří ke svému objektu a nepřesouvá se. Postavením objektu vz
 
 ## Kontrakty a ekonomika
 
-Hráč si vybírá z nabídky kontraktů. Každý kontrakt patří smyšlené letecké společnosti s vlastním logem a barvou. Logo hráč přiřazuje přepážkám. Aktivní kontrakt posílá lety, dokud ho hráč neukončí. Odletová tabule ukazuje let, gate, stav naplnění a chybějící cestující.
+Hráč si vybírá společnost přímo u prázdného gatu, kde vidí, na co se zaměřuje, kolik lidí a kufrů vozí a kolik platí. Výběrem se uzavře kontrakt. Vltavia Air létá regionálně, Solara na dovolenou, Nordika byznys a Kormorán dálkově. Každý kontrakt patří smyšlené letecké společnosti s vlastním logem a barvou. Logo hráč přiřazuje přepážkám. Aktivní kontrakt posílá lety, dokud ho hráč neukončí. Odletová tabule ukazuje let, gate, stav naplnění a chybějící cestující.
 
 | Typ kontraktu | Cestující na let | Zvláštnost | Odměna |
 | --- | --- | --- | --- |
@@ -121,6 +126,8 @@ Hráč si vybírá z nabídky kontraktů. Každý kontrakt patří smyšlené le
 ### Komerční zóna
 
 Každý cestující má při vstupu rozpočet volného času (výchozí 180 s). Co mu zbude po kontrole, může strávit v obchodech cestou ke gatu. Překročení nic netrestá, jen nenakupuje a je méně spokojený. Obchody zabírají místo, stojí mzdu a prodlužují cestu, takže jejich umístění je součást optimalizace. Cestující se vrátí ke gatu dřív, než mu volný čas vyprší. Navštíví nejvýš dva různé obchody, útrata a chuť nakupovat záleží na typu kontraktu.
+
+Obchody mají čtyři podoby: novinky, kavárnu, duty free a módu. Nový dostane tu, které je na letišti nejméně.
 
 ### Ochrana před slepou uličkou
 
@@ -166,7 +173,7 @@ Plochá izometrie bez přechodů a stínů. Šedé je letiště, výrazná barva
 
 ## Technické požadavky
 
-- TypeScript, Vite, vykreslování přes PixiJS (WebGL), UI v HTML/CSS. Bez backendu.
+- TypeScript, Vite, vlastní vykreslování ve WebGL 2 bez knihovny (všechny obrázky v jedné dávce, bez vyhlazování celého plátna), UI v HTML/CSS. Bez backendu.
 - Simulace je oddělená od vykreslování: čisté TypeScript jádro bez DOM, běžící ve Web Workeru.
 - Pevný tick 20 Hz, vykreslování mezi tiky interpoluje.
 - Deterministická simulace se seedovaným generátorem náhody, aby šly chyby zopakovat.
@@ -184,7 +191,7 @@ Plochá izometrie bez přechodů a stínů. Šedé je letiště, výrazná barva
 
 ### Veřejná a bezpečnostní zóna
 
-Letiště dělí pevná bezpečnostní stěna. Před ní je vstup a check-in, za ní obchody a gaty. Lidé projdou jen magnetickým rámem, příruční věci jen rentgenem a odbavené kufry jen tunelem pro zavazadla. Hráč tyto průchody umísťuje do stěny. S novou parcelou se stěna prodlouží sama.
+Letiště dělí pevná bezpečnostní stěna. Před ní je vstup a check-in, za ní obchody a gaty. Lidé projdou jen magnetickým rámem, příruční věci jen rentgenem a odbavené kufry jen tunelem. Rentgen a rám hráč umísťuje do stěny, tunel vznikne s pásem. S novou parcelou se stěna prodlouží sama.
 
 ### Vstupy a gaty
 
@@ -192,6 +199,7 @@ Letiště dělí pevná bezpečnostní stěna. Před ní je vstup a check-in, za
 - Při rozšíření se posunou na nový kraj. Pás kufrů vedoucí k nakládce se protáhne za nimi.
 - Na začátku je jeden vstup a dva gaty. Každá parcela do stran (vlevo dole nebo vpravo nahoře) přidá jeden vstup a jeden gate.
 - Gate je na začátku prázdný. Hráč na něj klikne a vybere společnost, pro kterou ho vyhradí. Volný gate nestojí mzdu.
+- Za vstupy vede příjezdová cesta s chodníkem, stanovištěm taxi, zastávkou autobusu a přechody ke dveřím. Je jen na ozdobu.
 - Pult a dveře gatu jsou u vnější stěny a za okrajem letiště vede tubus k letadlu.
 
 ### Rozměry objektů
@@ -203,7 +211,7 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 | Objekt | Pole |
 | --- | --- |
 | Pás, spojka, rozdělovač, křížení, podjezd, vstup, vratný bod, nakládka, ruční prohlídka | 1×1 |
-| Odkládací a vyzvedávací zóna, tunel, vratný tunel, rám s pracovníkem | 1×2 |
+| Odkládací a vyzvedávací zóna, tunel kufrů, tunel boxů, rám s pracovníkem | 1×2 |
 | Přepážka s váhou, obchod, dodatečná kontrola | 2×2 |
 | Rentgen s pracovištěm obsluhy | 2×3 |
 | Gate | 3×4 |
@@ -212,10 +220,11 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 
 - Plocha se stěnou uprostřed. Výchozí odhad 20×14 polí se bude ladit za běhu.
 - Peníze na jednu základní linku a přibližně 20 % rezervy.
-- Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod, tunel a podjezd.
+- Po dobu testování je odemčené všechno (`unlockAll` v datech, jde vypnout v ladicím panelu). Zbytek téhle části platí pro zamčenou hru.
+- Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod a podjezd.
 - První kontrakt: regionální lety Vltavia Air.
 - Spojky, rozdělovače a filtr se odemknou s druhou společností.
-- Reputace odemkne obchod (12), ruční prohlídku (24), dodatečnou kontrolu (36) a vratný tunel (96).
+- Reputace odemkne obchod (12), ruční prohlídku (24) a dodatečnou kontrolu (36). Nordika se ozve při 24, Solara při 120 a Kormorán při 300.
 
 ### Fronty a příchody
 

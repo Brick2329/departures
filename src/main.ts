@@ -26,10 +26,9 @@ let resume = 1
 let refit = true
 
 const view = new View()
-await Promise.all([
-  view.init(byId('stage')),
-  document.fonts.load('600 36px "Inter Variable"', 'Přepážka'),
-])
+// Štítky v obraze se kreslí písmem hry, musí být načtené dřív než první z nich.
+await document.fonts.load('600 36px "Inter Variable"', 'Přepážka')
+view.init(byId('stage'))
 
 // Ve vývoji jde obraz prohlédnout a změřit z konzole.
 if (import.meta.env.DEV) Object.assign(window, { view })

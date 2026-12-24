@@ -1,13 +1,14 @@
 import { contractDefs, type Contract } from '../data/contracts.ts'
 import { gameData, type GameData } from '../data/game.ts'
 import { makeFields, type PoolDump } from './pool.ts'
+import { refreshOffers } from './economy/economy.ts'
 import { rebuild } from './world/build.ts'
 import { restoreOccupancy } from './people/move.ts'
 import { moveToEdge, widenStations } from './world/upgrade.ts'
 import { CELL_KEYS, World, type Flight, type GameObject } from './state.ts'
 
 /** Zvyš s každou změnou formátu a přidej převod do `MIGRATIONS`. */
-export const SAVE_VERSION = 5
+export const SAVE_VERSION = 6
 
 /** Převod z verze (klíč) na následující. */
 const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
@@ -46,6 +47,17 @@ const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
     s.boxes.fields.shape = last.map((v, i) => (kind?.[i] ? shape?.[i] ?? 0 : v))
     s.salesToday = 0
     s.mood = -1
+  },
+  // Verze 6: gate potřebuje vlastní pás kufrů, každá společnost má svůj druh letů, tunely vznikají samy.
+  5: (s) => {
+    let shops = 0
+    for (const o of s.objects) { o.fed = false; o.held = 0; o.look = o.kind === 'shop' ? shops++ % 4 : 0 }
+    for (const c of [...s.contracts, ...s.flights.map((f) => ({ ...f, kind: s.contracts.find((x) => x.id === f.contract)?.kind }))]) {
+      if (c.kind) c.alarm = contractDefs[c.kind].alarm
+    }
+    // Nabídky starého druhu nahradí nové, viz `deserialize`.
+    s.offers = []
+    if (s.data.objects.chute) delete s.data.objects.chute.reputation
   },
 }
 
@@ -113,6 +125,7 @@ export function deserialize(text: string): World {
     if (file.version < 4) moveToEdge(w)
     if (file.version < 2) widenStations(w)
     else if (file.version < SAVE_VERSION) rebuild(w)
+    if (file.version < 6) refreshOffers(w)
     return w
   } catch {
     throw new SaveError('Uložená hra je poškozená.')

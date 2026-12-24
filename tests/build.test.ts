@@ -59,7 +59,7 @@ describe('chybějící cesta', () => {
 
   test('přerušený pás před rentgenem hlásí chybějící pás', () => {
     const sim = new Sim()
-    sim.build(basicLine.filter(([kind, x]) => !(kind === 'belt' && x === 8)))
+    sim.build(basicLine.filter(([kind, x, y]) => !(kind === 'belt' && x === 8 && y === 4)))
     sim.step(1000)
     expect(sim.problems().noBelt).toBeGreaterThan(0)
   })

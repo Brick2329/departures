@@ -1,91 +1,73 @@
-import { Buffer, BufferUsage, Geometry, GlProgram, Mesh, Shader, Texture, UniformGroup, type TextureSource } from 'pixi.js'
-import type { Atlas, Frame } from './atlas.ts'
+import { PAGE, type Atlas, type Frame } from './atlas.ts'
+import { program, setCamera, TO_CLIP, type Camera } from './gpu.ts'
 
-/** Kolik stránek atlasu umí shader najednou, víc textur prohlížeče nezaručují. */
-export const MAX_PAGES = 16
-const FLOATS = 6
+/** Jeden obrázek: poloha a rozměr (4× float), výřez v textuře (4× uint16), stránka a krytí (2× uint8). */
+const BYTES = 28
 
 const vertex = `#version 300 es
-in vec2 aPosition;
-in vec2 aUV;
+in vec4 aRect;
+in vec4 aCut;
 in vec2 aInfo;
-out vec2 vUV;
-flat out int vPage;
-out float vAlpha;
-uniform vec3 uView;
-uniform vec2 uSize;
+out vec3 vUV;
+flat out float vAlpha;
+${TO_CLIP}
 void main() {
-  vec2 p = (aPosition * uView.z + uView.xy) / uSize * 2.0 - 1.0;
-  gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
-  vUV = aUV;
-  vPage = int(aInfo.x + 0.5);
-  vAlpha = aInfo.y;
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  gl_Position = clip((aRect.xy + aRect.zw * corner) * uView.z + uView.xy);
+  vUV = vec3(mix(aCut.xy, aCut.zw, corner) / ${PAGE}.0, aInfo.x);
+  vAlpha = aInfo.y / 255.0;
 }`
 
 const fragment = `#version 300 es
-precision highp float;
-precision highp int;
-in vec2 vUV;
-flat in int vPage;
-in float vAlpha;
+precision mediump float;
+precision mediump sampler2DArray;
+in highp vec3 vUV;
+flat in float vAlpha;
 out vec4 color;
-${Array.from({ length: MAX_PAGES }, (_, i) => `uniform sampler2D uPage${i};`).join('\n')}
-void main() {
-  vec2 dx = dFdx(vUV);
-  vec2 dy = dFdy(vUV);
-  vec4 c;
-  ${Array.from({ length: MAX_PAGES }, (_, i) => `${i ? 'else ' : ''}if (vPage == ${i}) c = textureGrad(uPage${i}, vUV, dx, dy);`).join('\n  ')}
-  color = c * vAlpha;
-}`
+uniform sampler2DArray uPages;
+void main() { color = texture(uPages, vUV) * vAlpha; }`
 
-/**
- * Všechny obrázky scény jedním voláním, v pořadí, v jakém se přidaly. Obecné sprity PixiJS by se při
- * každé změně pořadí skládaly znovu, tady se jen přepíše jedno pole čísel.
- */
+/** Všechny obrázky scény jedním voláním, v pořadí, v jakém se přidaly. */
 export class Batch {
-  readonly mesh: Mesh<Geometry, Shader>
   count = 0
-  private data = new Float32Array(0)
   private capacity = 0
-  private readonly vertices: Buffer
-  private readonly geometry: Geometry
-  private readonly indices: Buffer
-  private readonly view = new UniformGroup({
-    uView: { value: new Float32Array([0, 0, 1]), type: 'vec3<f32>' },
-    uSize: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
-  })
-  private readonly shader: Shader
-  private pages = 0
+  private bytes = new ArrayBuffer(0)
+  private floats = new Float32Array(0)
+  private shorts = new Uint16Array(0)
+  private octets = new Uint8Array(0)
+  /** Kolik místa má buffer na kartě. */
+  private room = 0
+  private program: WebGLProgram | null = null
+  private vao: WebGLVertexArrayObject | null = null
+  private buffer: WebGLBuffer | null = null
 
   constructor() {
-    this.vertices = new Buffer({ data: new Float32Array(4), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, shrinkToFit: false })
-    this.indices = new Buffer({ data: new Uint32Array(6), usage: BufferUsage.INDEX | BufferUsage.COPY_DST, shrinkToFit: false })
-    const stride = FLOATS * 4
-    this.geometry = new Geometry({
-      attributes: {
-        aPosition: { buffer: this.vertices, format: 'float32x2', stride, offset: 0 },
-        aUV: { buffer: this.vertices, format: 'float32x2', stride, offset: 8 },
-        aInfo: { buffer: this.vertices, format: 'float32x2', stride, offset: 16 },
-      },
-      indexBuffer: this.indices,
-    })
-    const resources: Record<string, TextureSource | UniformGroup> = { view: this.view }
-    for (let i = 0; i < MAX_PAGES; i++) resources[`uPage${i}`] = Texture.EMPTY.source
-    this.shader = new Shader({ glProgram: GlProgram.from({ vertex, fragment, name: 'departures' }), resources })
-    this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader })
     this.reserve(4096)
   }
 
+  init(gl: WebGL2RenderingContext): void {
+    const p = this.program = program(gl, vertex, fragment)
+    this.vao = gl.createVertexArray()
+    this.buffer = gl.createBuffer()
+    this.room = 0
+    gl.bindVertexArray(this.vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
+    for (const [name, size, type, offset] of [['aRect', 4, gl.FLOAT, 0], ['aCut', 4, gl.UNSIGNED_SHORT, 16], ['aInfo', 2, gl.UNSIGNED_BYTE, 24]] as const) {
+      const at = gl.getAttribLocation(p, name)
+      gl.enableVertexAttribArray(at)
+      gl.vertexAttribPointer(at, size, type, false, BYTES, offset)
+      gl.vertexAttribDivisor(at, 1)
+    }
+  }
+
   private reserve(quads: number): void {
-    if (quads <= this.capacity) return
     this.capacity = Math.max(quads, this.capacity * 2)
-    const data = new Float32Array(this.capacity * FLOATS * 4)
-    data.set(this.data)
-    this.data = data
-    const index = new Uint32Array(this.capacity * 6)
-    for (let i = 0; i < this.capacity; i++) index.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6)
-    this.indices.data = index
-    this.vertices.data = data
+    const old = this.octets
+    this.bytes = new ArrayBuffer(this.capacity * BYTES)
+    this.floats = new Float32Array(this.bytes)
+    this.shorts = new Uint16Array(this.bytes)
+    this.octets = new Uint8Array(this.bytes)
+    this.octets.set(old)
   }
 
   begin(): void {
@@ -96,37 +78,33 @@ export class Batch {
   put(f: Frame, x: number, y: number, mirror = false, alpha = 1): void {
     if (f.w === 0) return
     if (this.count === this.capacity) this.reserve(this.count + 1)
-    const d = this.data
-    let o = this.count++ * FLOATS * 4
-    const left = mirror ? x - f.x - f.w : x + f.x
-    const right = left + f.w
-    const top = y + f.y
-    const bottom = top + f.h
-    const u0 = mirror ? f.u1 : f.u0
-    const u1 = mirror ? f.u0 : f.u1
-    d[o++] = left; d[o++] = top; d[o++] = u0; d[o++] = f.v0; d[o++] = f.page; d[o++] = alpha
-    d[o++] = right; d[o++] = top; d[o++] = u1; d[o++] = f.v0; d[o++] = f.page; d[o++] = alpha
-    d[o++] = right; d[o++] = bottom; d[o++] = u1; d[o++] = f.v1; d[o++] = f.page; d[o++] = alpha
-    d[o++] = left; d[o++] = bottom; d[o++] = u0; d[o++] = f.v1; d[o++] = f.page; d[o] = alpha
+    const at = this.count++ * BYTES
+    const d = at >> 2
+    const s = (at >> 1) + 8
+    this.floats[d] = mirror ? x - f.x - f.w : x + f.x
+    this.floats[d + 1] = y + f.y
+    this.floats[d + 2] = f.w
+    this.floats[d + 3] = f.h
+    this.shorts[s] = mirror ? f.u1 : f.u0
+    this.shorts[s + 1] = f.v0
+    this.shorts[s + 2] = mirror ? f.u0 : f.u1
+    this.shorts[s + 3] = f.v1
+    this.octets[at + 24] = f.page
+    this.octets[at + 25] = alpha * 255
   }
 
-  /** Pošle hotový snímek na grafickou kartu. */
-  end(atlas: Atlas, x: number, y: number, scale: number, width: number, height: number): void {
-    atlas.upload()
-    for (; this.pages < Math.min(MAX_PAGES, atlas.pages.length); this.pages++) {
-      this.shader.resources[`uPage${this.pages}`] = atlas.pages[this.pages].source
-    }
-    const v = this.view.uniforms.uView as Float32Array
-    v[0] = x
-    v[1] = y
-    v[2] = scale
-    const s = this.view.uniforms.uSize as Float32Array
-    s[0] = width
-    s[1] = height
-    this.view.update()
-    // Nahrát i kreslit jen zaplněnou část.
-    this.vertices.update(this.count * FLOATS * 16)
-    this.geometry.indexCount = this.count * 6
-    this.mesh.visible = this.count > 0
+  /** Pošle snímek na grafickou kartu a nakreslí ho. */
+  draw(gl: WebGL2RenderingContext, atlas: Atlas, camera: Camera): void {
+    atlas.upload(gl)
+    if (this.count === 0) return
+    gl.useProgram(this.program)
+    setCamera(gl, this.program!, camera)
+    gl.bindVertexArray(this.vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
+    // Nové místo v paměti každý snímek, aby karta nečekala, až dokreslí ten předchozí.
+    this.room = Math.max(this.room, this.capacity * BYTES)
+    gl.bufferData(gl.ARRAY_BUFFER, this.room, gl.STREAM_DRAW)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.octets, 0, this.count * BYTES)
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count)
   }
 }

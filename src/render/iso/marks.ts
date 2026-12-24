@@ -38,7 +38,7 @@ export function arrow(g: G, x: number, y: number, dir: number, size: number, fil
   g.restore()
 }
 
-export type Icon = 'drop' | 'pick' | 'suitcase' | 'in' | 'trays' | 'shop' | 'lens' | 'hand'
+export type Icon = 'drop' | 'pick' | 'suitcase' | 'in' | 'trays' | 'shop' | 'lens' | 'hand' | 'news' | 'cup' | 'gift' | 'hanger' | 'bus' | 'taxi'
 
 /** Šedý piktogram na tyči pro stanice bez společnosti. */
 export function iconSign(g: G, icon: Icon, height: number, size = 13): void {
@@ -67,6 +67,37 @@ export function iconSign(g: G, icon: Icon, height: number, size = 13): void {
     g.fillRect(-4, -1.8, 8, 6)
     g.moveTo(-2, -1.8); g.lineTo(-2, -3.2); g.arc(0, -3.2, 2, Math.PI, 0); g.lineTo(2, -1.8)
     g.stroke()
+  } else if (icon === 'news') {
+    g.strokeRect(-4, -4, 8, 8)
+    g.fillRect(-2.4, -2.4, 4.8, 1.8)
+    g.fillRect(-2.4, 0.4, 4.8, 0.9)
+    g.fillRect(-2.4, 2, 3.2, 0.9)
+  } else if (icon === 'cup') {
+    g.fillRect(-4, -2, 6, 5.6)
+    g.arc(2.2, 0.4, 1.8, -1.5, 1.5)
+    g.moveTo(-2.4, -3.6); g.lineTo(-2.4, -4.6); g.moveTo(0.2, -3.6); g.lineTo(0.2, -4.6)
+    g.stroke()
+  } else if (icon === 'gift') {
+    g.fillRect(-4, -0.8, 8, 4.8)
+    g.fillRect(-4.6, -2.6, 9.2, 1.4)
+    g.moveTo(0, -2.6); g.lineTo(-2.2, -4.6); g.moveTo(0, -2.6); g.lineTo(2.2, -4.6)
+    g.stroke()
+  } else if (icon === 'hanger') {
+    g.moveTo(0, -1.4); g.lineTo(-4.6, 2.6); g.lineTo(4.6, 2.6); g.closePath()
+    g.moveTo(0, -1.4); g.lineTo(0, -2.4); g.arc(0.9, -3.2, 1.1, 2.4, 6)
+    g.stroke()
+  } else if (icon === 'bus') {
+    g.fillRect(-3.8, -4.4, 7.6, 7.6)
+    g.fillRect(-3, 3.2, 1.7, 1.4)
+    g.fillRect(1.3, 3.2, 1.7, 1.4)
+    rr(g, -2.8, -3.2, 5.6, 3.2, 0.5, C.ink)
+  } else if (icon === 'taxi') {
+    g.moveTo(-2.6, -0.8); g.lineTo(-1.6, -3.2); g.lineTo(1.6, -3.2); g.lineTo(2.6, -0.8)
+    g.stroke()
+    g.fillRect(-4.4, -0.8, 8.8, 3.4)
+    g.fillRect(-3.4, 2.6, 1.8, 1.4)
+    g.fillRect(1.6, 2.6, 1.8, 1.4)
+    g.fillRect(-1.2, -5.2, 2.4, 1.2)
   } else if (icon === 'lens') {
     g.arc(-0.8, -0.8, 2.9, 0, 7)
     g.moveTo(1.4, 1.4); g.lineTo(4.2, 4.2)

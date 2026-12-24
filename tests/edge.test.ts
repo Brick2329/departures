@@ -28,6 +28,10 @@ test('gate vyhrazený společnosti přitáhne její lety a převezme ho i naklá
   expect(sim.execute({ type: 'assign', id: second.id, airline: 0 }).ok).toBe(true)
   expect(sim.world.ofKind('loader').map((o) => o.airline)).toEqual([-1, 0])
   expect(first.airline).toBe(-1)
+  // Dokud ke gatu nevede pás kufrů od přepážky, žádný let nepřiletí.
+  sim.step(200)
+  expect(sim.world.flights.size).toBe(0)
+  sim.build(basicLine)
   sim.step(200)
   expect([...sim.world.flights.values()].map((f) => f.gate)).toEqual([second.id])
   sim.execute({ type: 'assign', id: second.id, airline: -1 })

@@ -4,9 +4,10 @@ import { gameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
 import { EMPTY, type Area, type Atlas, type Frame } from './atlas.ts'
 import { beltSuitcase, tray, trayStack } from './iso/bags.ts'
-import { face, Model, paint, project, type G, type Post, type Prim } from './iso/iso.ts'
+import { C, face, Model, paint, project, type G, type Post, type Prim } from './iso/iso.ts'
 import { bubble, rr } from './iso/marks.ts'
 import { barrierModel, beltArrow, BELT_Z, NOBODY, objectModel, wallModel, type Options } from './iso/objects.ts'
+import { busModel, carModel, lampModel, shelterModel, taxiSignModel } from './iso/road.ts'
 import { LOOKS, person, STAFF, type Look, type Pose } from './iso/people.ts'
 import { slice } from './iso/slice.ts'
 
@@ -46,6 +47,8 @@ export interface ObjectLook {
   ends: number
   /** Úroveň vylepšení, jen když je na objektu vidět. */
   level: number
+  /** Podoba obchodu. */
+  variant: number
 }
 
 /** V kolika natočeních jede šipka zatáčkou. */
@@ -59,8 +62,10 @@ const STEPS = 5
 export class Sprites {
   readonly atlas: Atlas
   private readonly objects = new Map<string, ObjectSet>()
-  private readonly people: Frame[] = []
-  private readonly arrows: Frame[] = []
+  private people: Frame[] = []
+  private arrows: Frame[] = []
+  /** Obrázky, které se nakreslí do zásoby, až bude chvíle. */
+  private jobs: (() => void)[] = []
   private readonly misc = new Map<string, Frame>()
   private readonly ready = new Set<number>()
 
@@ -68,14 +73,45 @@ export class Sprites {
     this.atlas = atlas
   }
 
-  /** Připraví lidi společnosti dopředu, aby hra při jejich příchodu nezaškubala. */
+  /** Zapomene hotové obrázky, po ztrátě grafické karty. */
+  clear(): void {
+    this.objects.clear()
+    this.misc.clear()
+    this.ready.clear()
+    this.people = []
+    this.arrows = []
+    this.jobs = []
+  }
+
+  /** Kreslí do zásoby, dokud nevyprší čas. Volá se jednou za snímek. */
+  work(ms: number): void {
+    if (this.jobs.length === 0) return
+    const end = performance.now() + ms
+    while (this.jobs.length > 0 && performance.now() < end) this.jobs.pop()!()
+  }
+
+  /** Objedná do zásoby lidi a věci společnosti, aby hra při jejich příchodu nezaškubala. */
   prepare(airline: number): void {
     if (airline < 0 || this.ready.has(airline)) return
     this.ready.add(airline)
-    for (let look = 0; look < LOOKS.length; look++) for (const dir of [0, 2]) for (const hand of [false, true]) {
-      for (const bag of [false, true]) for (let step = -1; step < 4; step++) this.person(look, airline, dir, step, hand, bag, false)
-      this.person(look, airline, dir, -1, hand, false, true)
+    const jobs: (() => void)[] = []
+    for (let look = 0; look < LOOKS.length; look++) {
+      for (const dir of [0, 2]) for (const hand of [false, true]) {
+        for (const bag of [false, true]) for (const step of [-1, 0, 1, 3]) jobs.push(() => this.person(look, airline, dir, step, hand, bag, false))
+        jobs.push(() => this.person(look, airline, dir, -1, hand, false, true))
+      }
+      for (const rot of [0, 1]) for (const luggage of [true, false]) jobs.push(() => this.tray(rot, look, luggage, airline))
+      for (const dir of [0, 2]) jobs.push(() => this.spread(look, airline, dir))
     }
+    for (let rot = 0; rot < 4; rot++) for (let shape = 0; shape < 3; shape++) jobs.push(() => this.suitcase(rot, shape, airline))
+    if (this.ready.size === 1) {
+      for (const dir of [0, 2]) for (const step of [-1, 0, 1, 3]) for (let trays = 0; trays <= 5; trays++) jobs.push(() => this.staff('porter', dir, { step, trays }))
+      for (let rot = 0; rot < 4; rot++) for (let k = -ARROW_TURNS; k <= ARROW_TURNS; k++) jobs.push(() => this.arrow(rot, (k / ARROW_TURNS) * (Math.PI / 2)))
+      for (let n = 1; n <= 20; n++) jobs.push(() => this.stack(0, 0.1, n), () => this.label(String(n), n < 3 ? C.queue : '#FFFFFF', C.ink))
+      for (const kind of ['stuck', 'trays', 'alert'] as const) jobs.push(() => this.bubble(kind))
+    }
+    // Berou se od konce. Nejdřív to, co se objeví první.
+    this.jobs.unshift(...jobs.reverse())
   }
 
   /** Zrcadlení (směry 1 a 2) si řeší ten, kdo kreslí. */
@@ -175,18 +211,29 @@ export class Sprites {
   }
 
   object(o: ObjectLook): ObjectSet {
-    const id = [o.kind, o.rot, o.flip ? 1 : 0, o.airline, o.kind === 'splitter' ? `${o.filter} ${o.filterOut}` : '', o.number, o.bend, o.ends, o.level].join(' ')
+    const id = [o.kind, o.rot, o.flip ? 1 : 0, o.airline, o.kind === 'splitter' ? `${o.filter} ${o.filterOut}` : '', o.number, o.bend, o.ends, o.level, o.variant].join(' ')
     const make = (extra: Options) => objectModel(o.kind, 0, 0, o.rot, o.flip, {
       airline: airlines[o.airline], filter: airlines[o.filter] ?? null, filterOut: o.filterOut, number: o.number,
-      filterAlert: o.filter === FILTER_ALERT, level: o.level,
+      filterAlert: o.filter === FILTER_ALERT, level: o.level, variant: o.variant,
       bend: o.bend, ends: o.ends, bare: true, ...extra,
     })
     return this.set(id, make, OVERHEAD[o.kind] ?? 9, o.kind)
   }
 
+  /** Co stojí u příjezdové cesty. */
+  roadside(what: 'taxi' | 'bus' | 'shelter' | 'sign' | 'lamp'): ObjectSet {
+    const make = { taxi: () => carModel('#D9DCDB', true, false), bus: busModel, shelter: shelterModel, sign: taxiSignModel, lamp: lampModel }[what]
+    return this.set(`road ${what}`, make, 9)
+  }
+
+  /** Auto, které kolem jen projíždí. */
+  car(shade: number, front: boolean): Frame {
+    return this.once(`car ${shade} ${front}`, () => this.model(carModel(['#C3C9CE', '#8D969F', '#DADDD9'][shade], false, front)))
+  }
+
   /** Celý objekt v jednom kuse pro průhledný náhled stavby, v dílech by prosvítaly spáry. */
-  preview(kind: Kind, rot: number, flip: boolean, bend = 0): Frame {
-    return this.once(`preview ${kind} ${rot} ${flip} ${bend}`, () => this.model(objectModel(kind, 0, 0, rot, flip, { bare: true, bend })))
+  preview(kind: Kind, rot: number, flip: boolean, bend = 0, variant = 0): Frame {
+    return this.once(`preview ${kind} ${rot} ${flip} ${bend} ${variant}`, () => this.model(objectModel(kind, 0, 0, rot, flip, { bare: true, bend, variant })))
   }
 
   /** Rozřeže objekt na díly. Svítící stav se uloží jen u dílů, na kterých je vidět. */

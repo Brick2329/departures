@@ -1,6 +1,6 @@
 import { firstContract } from '../data/contracts.ts'
 import { gameData } from '../data/game.ts'
-import { itemBit, Item, perMinute, toTicks, type World } from '../sim/state.ts'
+import { itemBit, Item, perMinute, TICKS_PER_SECOND, toTicks, type World } from '../sim/state.ts'
 import { deserialize, SaveError, serialize } from '../sim/save.ts'
 import { nextUpgrade, slotsOf, valueOf, wageOf } from '../sim/world/level.ts'
 import { landPrice } from '../sim/world/expand.ts'
@@ -149,6 +149,7 @@ function sendMap(): void {
       tiles: o.tiles, spots: o.spots, chain: o.chain, exit: o.exit, lane: o.lane, mouth: o.lane.length ? mouthOf(w, o.lane) : -1, feed: feedOf(w, o), usable: o.usable, issue: o.issue,
       airline: o.airline, level: o.level, filter: o.filter, filterOut: o.filterOut,
       bags: o.kind === 'counter' && o.airline >= 0 && leads(w, o, itemBit(Item.BAG, o.airline)),
+      fed: o.fed, look: o.look, screens: o.kind === 'splitter' && o.cell >= 0 && w.cells.screen[o.cell] > 0,
     })),
   })
 }
@@ -170,7 +171,7 @@ function sendInfo(): void {
     info = {
       id: o.id, queue: o.queue.length, coming: o.kind === 'entrance' ? 0 : o.inbound,
       busy: o.slots.filter((s) => s >= 0).length, perMinute: perMinute(o.log, w.tick), boxes,
-      slots: slotsOf(w, o), wage: wageOf(w, o), earned: o.earned, value: valueOf(w, o), level: o.level,
+      slots: slotsOf(w, o), wage: wageOf(w, o), earned: o.earned, porter: o.porter && { state: o.porter.state, load: o.porter.load }, value: valueOf(w, o), level: o.level,
       upgrade: next && { name: next.upgrade.name, text: next.upgrade.text, price: next.price, count: next.objects.length },
     }
   }
@@ -191,7 +192,7 @@ function sendInfo(): void {
       departures: w.departures.splice(0), persist,
       day: Math.floor(w.tick / toTicks(w.data.dayLength)) + 1,
       status: [...w.objects.values()].map((x) => ({
-        id: x.id, working: x.working, blocked: x.blocked, trays: x.trays,
+        id: x.id, working: x.working, blocked: x.blocked, trays: x.trays, held: x.held / TICKS_PER_SECOND,
         queue: x.chain.length > 0 && x.kind !== 'reclaim' ? Math.min(1, x.queue.length / x.chain.length) : 0,
       })),
     },

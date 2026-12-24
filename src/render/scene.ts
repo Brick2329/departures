@@ -8,6 +8,7 @@ import type { Frame } from './atlas.ts'
 import type { Batch } from './batch.ts'
 import { C, HALF_H, HALF_W, RISE, type Post } from './iso/iso.ts'
 import { BELT_Z, bendPoint, workPhase } from './iso/objects.ts'
+import { ROAD, ROAD_BEYOND } from './iso/road.ts'
 import { DOOR_PHASES, type ObjectLook, type ObjectSet, type Part, type Sprites } from './sprites.ts'
 import { Track } from './tracks.ts'
 
@@ -45,7 +46,7 @@ interface Lane { x: number; y: number; rot: number; length: number; fadeIn: bool
 interface Badge { x: number; y: number; frame: Frame }
 
 /** Objekt, který se teprve staví. */
-export interface Preview { kind: Kind; x: number; y: number; rot: number; flip: boolean; ok: boolean; bend?: number }
+export interface Preview { kind: Kind; x: number; y: number; rot: number; flip: boolean; ok: boolean; bend?: number; look?: number }
 
 /** Druhy, po kterých jedou stejné šipky. */
 const ARROWED: Kind[] = ['belt', 'counter', 'xray', 'tunnel', 'loader', 'check', 'chute']
@@ -87,6 +88,7 @@ export class Scene {
   private dynX = new Float32Array(1024)
   private dynY = new Float32Array(1024)
   private dynMirror = new Uint8Array(1024)
+  private dynAlpha = new Float32Array(1024)
 
   constructor(sprites: Sprites) {
     this.sprites = sprites
@@ -123,6 +125,7 @@ export class Scene {
       if (o.kind === 'underpass') this.below[o.tiles[0]] = lookOfObject(o, 0, at, width).ends | 4 | (o.rot << 3)
       if (o.lane.length > 0) this.addBarrier(o, width)
     }
+    this.addRoadside(objects.filter((o) => o.kind === 'entrance').map((o) => o.y), height)
     const wall = this.sprites.wall()
     for (let y = 0; y < height; y++) {
       if (!at.has(y * width + wallX)) this.place(wall, null, (wallX - y) * HALF_W, (wallX + y) * HALF_H, wallX + y)
@@ -135,6 +138,25 @@ export class Scene {
   private place(set: ObjectSet, body: Body | null, x: number, y: number, depth: number): void {
     for (const part of set.low) this.low.push({ key: depth + part.key, x, y, part, body })
     for (const part of set.parts) this.parts.push({ key: depth + part.key, x, y, part, body })
+  }
+
+  /** Taxíky, autobus a lampy před vchody. Úseky mezi přechody se střídají, taxi a autobus. */
+  private addRoadside(doors: number[], height: number): void {
+    const put = (what: Parameters<Sprites['roadside']>[0], x: number, y: number) =>
+      this.place(this.sprites.roadside(what), null, (x - y) * HALF_W, (x + y) * HALF_H, x + y)
+    const edges = [-3, ...doors.sort((a, b) => a - b), height + 3]
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const from = edges[k] + (k > 0 ? 1.6 : 0)
+      const to = edges[k + 1] - 0.6
+      if (k % 2 === 0) {
+        for (let y = to - 2.1, n = 0; y >= from && n < 3; y -= 2.4, n++) put('taxi', -ROAD.bay + 0.15, y)
+        put('sign', -ROAD.walk - 0.2, to - 0.5)
+      } else if (to - from > 4.2) {
+        put('bus', -ROAD.bay + 0.05, from)
+        put('shelter', -1.25, from + 0.9)
+      }
+      put('lamp', -ROAD.end + 0.1, (from + to) / 2)
+    }
   }
 
   /** Pásky kolem fronty: hrany polí mimo průchod, vjezd a místa u stanice. */
@@ -279,11 +301,11 @@ export class Scene {
       }
       if (k === this.n) break
       const d = key % SLOTS
-      batch.put(this.dynFrame[d], this.dynX[d], this.dynY[d], this.dynMirror[d] === 1)
+      batch.put(this.dynFrame[d], this.dynX[d], this.dynY[d], this.dynMirror[d] === 1, this.dynAlpha[d])
     }
 
     for (const p of this.previews) {
-      batch.put(this.sprites.preview(p.kind, p.rot, p.flip, p.bend), (p.x - p.y) * HALF_W, (p.x + p.y) * HALF_H, false, 0.75)
+      batch.put(this.sprites.preview(p.kind, p.rot, p.flip, p.bend, p.look), (p.x - p.y) * HALF_W, (p.x + p.y) * HALF_H, false, 0.75)
     }
     for (const b of this.bodies.values()) {
       // Pípnutí rámu a podezřelý box, který otevírá obsluha rentgenu.
@@ -324,7 +346,7 @@ export class Scene {
   }
 
   /** Zařadí jednu pohyblivou věc. `x`, `y` jsou v polích, `z` je výška, `bias` posune pořadí. */
-  private add(frame: Frame, x: number, y: number, z: number, mirror: boolean, view: Bounds, bias = 0): void {
+  private add(frame: Frame, x: number, y: number, z: number, mirror: boolean, view: Bounds, bias = 0, alpha = 1): void {
     const px = (x - y) * HALF_W
     const py = (x + y) * HALF_H - z * RISE
     if (px < view.left - 50 || px > view.right + 50 || py < view.top - 20 || py > view.bottom + 80) return
@@ -334,6 +356,7 @@ export class Scene {
     this.dynX[i] = px
     this.dynY[i] = py
     this.dynMirror[i] = mirror ? 1 : 0
+    this.dynAlpha[i] = alpha
     // Hloubka a pořadové číslo v jednom čísle se seřadí naráz.
     this.order[i] = Math.floor((x + y + bias + LIFT) * FINE) * SLOTS + i
   }
@@ -355,6 +378,7 @@ export class Scene {
     this.dynX = grow(this.dynX, new Float32Array(size))
     this.dynY = grow(this.dynY, new Float32Array(size))
     this.dynMirror = grow(this.dynMirror, new Uint8Array(size))
+    this.dynAlpha = grow(this.dynAlpha, new Float32Array(size))
   }
 
   private collect(t: number, time: number, view: Bounds): void {
@@ -392,6 +416,15 @@ export class Scene {
         : s.person(look, (flags >> AIRLINE_SHIFT) & 7, dir, step, (flags & CARRIES) !== 0, (flags & HAS_BAG) !== 0 && !(pose & WEIGHS), sit)
       this.add(frame, x, y, 0.03, mirrored(dir), view, sit ? 0.05 : 0)
       if (flags & (NEEDS_TRAYS | STUCK)) this.add(s.bubble(flags & NEEDS_TRAYS ? 'trays' : 'stuck'), x, y, sit ? 1.3 : 1.42, false, view, 0.02)
+    }
+
+    // Po silnici občas projede auto, na krajích se plynule objeví a zmizí.
+    const span = this.data.map.height + 2 * ROAD_BEYOND
+    for (let k = 0; k < Math.ceil(span / 20); k++) for (const front of [false, true]) {
+      const along = (time * 3.2 + k * 20 + (front ? 9 : 0)) % span
+      const y = front ? along - ROAD_BEYOND : span - along - ROAD_BEYOND
+      const x = front ? -ROAD.far + 0.1 : -ROAD.middle + 0.1
+      this.add(s.car((k * 2 + (front ? 1 : 0)) % 3, front), x, y, 0, false, view, 1.5, Math.min(1, along / 3, (span - along) / 3))
     }
 
     const h = this.porters
@@ -470,5 +503,6 @@ function lookOfObject(o: MapObject, number: number, at: Map<number, MapObject>, 
     kind: o.kind, rot: o.rot, flip: o.flip, airline: o.airline, filter: o.filter, filterOut: o.filterOut, number,
     bend: bendOf(o), ends,
     level: o.kind === 'counter' ? (o.level >= 2 ? 2 : 0) : o.kind === 'deposit' || o.kind === 'reclaim' || o.kind === 'shop' ? Math.min(1, o.level) : 0,
+    variant: o.kind === 'shop' ? o.look : 0,
   }
 }

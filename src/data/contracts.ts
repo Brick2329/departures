@@ -20,15 +20,13 @@ export interface ContractDef {
   spend: number
   /** Čím se liší, pro hráče. */
   note: string
-  /** Od jaké reputace se nabízí. */
-  reputation: number
 }
 
 export const contractDefs: Record<ContractKind, ContractDef> = {
-  regional: { name: 'Regionální', passengers: 12, reward: 540, bagShare: 35, boxesMin: 1, boxesMax: 3, alarm: 3, unload: 100, shoppers: 40, spend: 240, note: 'Klidný provoz', reputation: 0 },
-  business: { name: 'Byznys', passengers: 20, reward: 760, bagShare: 20, boxesMin: 2, boxesMax: 3, alarm: 5, unload: 70, shoppers: 75, spend: 420, note: 'Rychle vykládají, mají notebook navíc a rádi nakupují', reputation: 48 },
-  holiday: { name: 'Dovolená', passengers: 40, reward: 600, bagShare: 70, boxesMin: 2, boxesMax: 3, alarm: 5, unload: 170, shoppers: 50, spend: 260, note: 'Rodiny, vykládají pomalu a potřebují víc boxů', reputation: 150 },
-  longhaul: { name: 'Dálkový', passengers: 80, reward: 820, bagShare: 90, boxesMin: 2, boxesMax: 3, alarm: 18, unload: 110, shoppers: 60, spend: 340, note: 'Velká zavazadla, rentgen často hlásí podezření', reputation: 400 },
+  regional: { name: 'Regionální', passengers: 12, reward: 540, bagShare: 35, boxesMin: 1, boxesMax: 3, alarm: 6, unload: 100, shoppers: 40, spend: 240, note: 'Klidný provoz' },
+  business: { name: 'Byznys', passengers: 20, reward: 760, bagShare: 20, boxesMin: 2, boxesMax: 3, alarm: 8, unload: 70, shoppers: 75, spend: 420, note: 'Rychle vykládají, mají notebook navíc a rádi nakupují' },
+  holiday: { name: 'Dovolená', passengers: 40, reward: 600, bagShare: 70, boxesMin: 2, boxesMax: 3, alarm: 12, unload: 170, shoppers: 50, spend: 260, note: 'Rodiny, vykládají pomalu a potřebují víc boxů' },
+  longhaul: { name: 'Dálkový', passengers: 80, reward: 820, bagShare: 90, boxesMin: 2, boxesMax: 3, alarm: 25, unload: 110, shoppers: 60, spend: 340, note: 'Velká zavazadla, rentgen často hlásí podezření' },
 }
 
 /** Přijatý nebo nabízený kontrakt. */

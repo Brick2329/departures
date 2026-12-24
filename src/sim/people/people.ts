@@ -111,7 +111,7 @@ function beginService(w: World, i: number): void {
   if (o.kind === 'frame') p.beep[i] = 0
   if (o.kind === 'frame' && beepAt(w, o)) {
     // Bez stanoviště ruční prohlídky zdrží prověření celý rám.
-    if (needsHand(w, o)) ticks += toTicks(w.data.handSeconds)
+    if (needsHand(w, o)) { ticks += toTicks(w.data.handSeconds); o.held += toTicks(w.data.handSeconds) }
     else p.beep[i] = 1
   }
   p.timer[i] = ticks

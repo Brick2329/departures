@@ -2,7 +2,7 @@ import type { Kind } from '../data/objects.ts'
 import type { Ghost, LaneGhost, View } from '../render/view.ts'
 import { World, type GameObject } from '../sim/state.ts'
 import { hasLane } from '../sim/world/queues.ts'
-import { checkLane, checkPlacement, type BuildError, type Command } from '../sim/world/build.ts'
+import { checkLane, checkPlacement, nextLook, type BuildError, type Command } from '../sim/world/build.ts'
 import { accessTiles, distance, footprint, side } from '../sim/world/geometry.ts'
 import type { GameData } from '../data/game.ts'
 import type { MapObject } from '../worker/protocol.ts'
@@ -13,8 +13,8 @@ type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kin
 
 const KINDS: [Kind, string][] = [
   ['counter', '1'], ['deposit', '2'], ['belt', '3'], ['xray', '4'], ['frame', '5'], ['reclaim', '6'],
-  ['returns', '7'], ['tunnel', '8'], ['underpass', '9'], ['merger', '0'], ['splitter', '-'], ['crossing', '='],
-  ['shop', 'O'], ['check', 'C'], ['search', 'H'], ['chute', 'V'],
+  ['returns', '7'], ['underpass', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'],
+  ['shop', 'O'], ['check', 'C'], ['search', 'H'],
 ]
 
 interface Hooks {
@@ -110,7 +110,7 @@ export class Builder {
 
   private lockOf(kind: Kind): BuildError | null {
     const def = this.mirror.data.objects[kind]
-    return this.free ? null : def.locked && !this.sorting ? 'locked' : this.reputation < (def.reputation ?? 0) ? 'reputation' : null
+    return this.free || this.mirror.data.unlockAll ? null : def.locked && !this.sorting ? 'locked' : this.reputation < (def.reputation ?? 0) ? 'reputation' : null
   }
 
   use(tool: Tool): void {
@@ -126,11 +126,10 @@ export class Builder {
     this.hint = tool.type === 'remove' ? 'Klikni nebo táhni přes objekty · Esc konec'
       : tool.type === 'lane' ? `Táhni od stanice tam, kudy se má fronta vinout, nejvýš ${this.mirror?.data.laneMax ?? 40} polí · Esc konec`
       : tool.type === 'select' ? ''
-      : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy · R otočit jeden pás · Esc konec'
+      : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy, přes stěnu vznikne tunel sám · R otočit jeden pás · Esc konec'
       : tool.type === 'build' && tool.kind === 'returns' ? `Odkládání musí být do ${this.mirror?.data.returnRange ?? 6} polí · Esc konec`
       : tool.type === 'build' && tool.kind === 'underpass' ? 'Pás pod podlahou, lidé přes něj přejdou · R otočit · Esc konec'
-      : tool.type === 'build' && tool.kind === 'check' ? 'Veď do ní pás z rozdělovače s filtrem Podezřelé a odtud zpátky · R otočit · F obsluha z druhé strany · Esc konec'
-      : tool.type === 'build' && tool.kind === 'chute' ? 'Od konce vyzvednutí sem a odtud k vratnému bodu veď pás · Esc konec'
+      : tool.type === 'build' && tool.kind === 'check' ? 'Veď do ní jednu větev rozdělovače za rentgenem a odtud zpátky na pás · R otočit · F obsluha z druhé strany · Esc konec'
       : wall ? 'Přilne ke stěně · Esc konec' : 'R otočit · F přístup z druhé strany · Esc konec'
     byId('stage').dataset.tool = tool.type === 'move' ? 'build' : tool.type
     this.draw()
@@ -194,7 +193,7 @@ export class Builder {
     const def = w.data.objects[kind]
     const people = def.slots > 0 || kind === 'gate' // nosič přijde k vratnému bodu odkudkoli
     return {
-      kind, x, y, flip: this.flip, tiles: fp.tiles, rot, ok: checkPlacement(w, kind, x, y, rot, ignore) === null,
+      kind, x, y, look: kind === 'shop' ? nextLook(this.objects.values()) : 0, flip: this.flip, tiles: fp.tiles, rot, ok: checkPlacement(w, kind, x, y, rot, ignore) === null,
       access: people ? accessTiles(w, kind, fp.tiles, rot, this.flip).filter((t) => side(w, t) !== 0) : [],
     }
   }
@@ -224,9 +223,13 @@ export class Builder {
     return this.objects.get(w.laneAt[y * w.width + x]) ?? null
   }
 
-  /** Trasa pásu jako příkazy: nové pásy položí, stávající na trase jen otočí. */
+  /**
+   * Trasa pásu jako příkazy: nové pásy položí, stávající na trase jen otočí. Kde trasa přejede stěnu,
+   * vznikne tunel: ven z haly pro kufry, zpátky do haly pro prázdné boxy.
+   */
   private beltPlan(path: { x: number; y: number }[]): { command: Command; ghost: Ghost }[] {
     const out: { command: Command; ghost: Ghost }[] = []
+    const wall = this.mirror.wallX
     path.forEach((p, i) => {
       const next = path[i + 1]
       const prev = path[i - 1]
@@ -236,6 +239,16 @@ export class Builder {
       const here = this.objectAt(p.x, p.y)
       // Tah smí začít i skončit na stanici, její pole se jen přeskočí.
       if (here && here.kind !== 'belt') return
+      if (p.x === wall && rot % 2 === 0) {
+        // Tunel zabírá i pole před stěnou, pás tam nahradí.
+        const before = rot === 0 ? wall - 1 : wall + 1
+        const kind = rot === 0 ? 'tunnel' : 'chute'
+        const x = Math.min(wall, rot === 0 ? before : wall)
+        const ghost = this.ghost(kind, x, p.y, rot)
+        while (out.length > 0 && out[out.length - 1].ghost.x === before && out[out.length - 1].ghost.y === p.y) out.pop()
+        if (ghost) out.push({ ghost, command: { type: 'place', kind, x, y: p.y, rot } })
+        return
+      }
       if (here && (here.rot === rot || (!next && path.length > 1))) return
       const ghost = this.ghost('belt', p.x, p.y, rot, here?.id)
       if (!ghost) return
@@ -267,7 +280,7 @@ export class Builder {
       }
     } else if (t.type === 'build' && t.kind === 'belt') {
       for (const p of this.beltPlan(this.path ?? [this.hover])) {
-        if (p.command.type === 'place') price += this.mirror.data.objects.belt.price
+        if (p.command.type === 'place') price += this.mirror.data.objects[p.command.kind].price
         if (!this.free && price > this.money) p.ghost.ok = false
         ghosts.push(p.ghost)
       }
@@ -343,7 +356,7 @@ export class Builder {
     const good = plan.filter((p) => p.ghost.ok)
     if (good.length > 0) this.hooks.send(good.map((p) => p.command))
     if (good.length < plan.length) {
-      const cost = plan.filter((p) => p.command.type === 'place').length * this.mirror.data.objects.belt.price
+      const cost = plan.reduce((n, { command: c }) => n + (c.type === 'place' ? this.mirror.data.objects[c.kind].price : 0), 0)
       this.hooks.reject(!this.free && cost > this.money ? 'noMoney' : 'wrongZone')
     }
   }
@@ -427,7 +440,6 @@ export class Builder {
 /** Klávesa stavby podle polohy, na české klávesnici jsou bez Shiftu písmena. */
 function digit(e: KeyboardEvent): string {
   if (/^(Digit|Numpad)\d$/.test(e.code)) return e.code.slice(-1)
-  if (e.code === 'Equal') return '='
-  if (['KeyO', 'KeyC', 'KeyH', 'KeyV'].includes(e.code)) return e.code.slice(-1)
+  if (['KeyO', 'KeyC', 'KeyH'].includes(e.code)) return e.code.slice(-1)
   return e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : ''
 }

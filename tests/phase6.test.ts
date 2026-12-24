@@ -217,7 +217,7 @@ test('prázdné boxy se vracejí po pásu samy, žádný se neztratí', () => {
 })
 
 test('nové stavby odemyká reputace', () => {
-  const sim = new Sim({ sandbox: false, data: withData((d) => { d.moneyStart = 100_000 }) })
+  const sim = new Sim({ sandbox: false, data: withData((d) => { d.moneyStart = 100_000; d.unlockAll = 0 }) })
   const place = () => sim.execute({ type: 'place', kind: 'shop', x: 13, y: 4 })
   expect(place()).toEqual({ ok: false, error: 'reputation' })
   sim.execute({ type: 'grant', money: 0, reputation: gameData.objects.shop.reputation! })

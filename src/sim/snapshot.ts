@@ -4,7 +4,7 @@ import { serviceTicks } from './world/level.ts'
 import { lookOf } from './people/look.ts'
 import { gateSpot } from '../data/gate.ts'
 import { gatePosition } from './world/gateroom.ts'
-import { direction, DX, DY } from './world/geometry.ts'
+import { direction, DX, DY, accessDir } from './world/geometry.ts'
 
 /** Hlavička: tick, počet lidí, věcí na pásech, nosičů a pracujících objektů. */
 export const HEADER = 5
@@ -174,6 +174,8 @@ function poseOf(w: World, i: number): number {
     return pose + FACES + direction(w, p.tile[i], o.chain[w.chainPos[p.tile[i]] - 1])
   }
   if (o.kind === 'counter' && state === State.SERVE && p.bag[i] >= 0) pose += WEIGHS
+  // V obchodě se kouká na regály.
+  if (o.kind === 'shop' && w.objectAt[p.tile[i]] === o.id) return pose + FACES + ((accessDir(o.rot, o.flip) + 2) % 4)
   for (let d = 0; d < 4; d++) {
     const x = (p.tile[i] % w.width) + DX[d]
     const y = Math.floor(p.tile[i] / w.width) + DY[d]
@@ -183,7 +185,7 @@ function poseOf(w: World, i: number): number {
 }
 
 /** Pracuje na objektu někdo a co na něm leží? Podle toho se rozsvítí rentgen, váha a rám. */
-function activity(w: World, o: GameObject): [boolean, number] {
+export function activity(w: World, o: GameObject): [boolean, number] {
   const c = w.cells
   const p = w.people.f
   if (o.kind === 'gate') return [w.flights.get(o.flight)?.open === true, 0]

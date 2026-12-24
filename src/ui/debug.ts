@@ -6,6 +6,7 @@ import { button, byId, el } from './dom.ts'
 import { NAMES } from './names.ts'
 
 const GLOBALS: [GlobalField, string][] = [
+  ['unlockAll', 'Vše odemčené (1 ano, 0 ne)'],
   ['beltSpeed', 'Pás (pole/s)'], ['walkSpeed', 'Chůze (pole/s)'], ['arrivalWindow', 'Příchody letu (s)'],
   ['turnaround', 'Pauza mezi lety (s)'], ['returnCapacity', 'Boxů u vratného bodu'],
   ['returnRange', 'Dosah vratného bodu'], ['reclaimLimit', 'Prázdných boxů u výstupu'], ['porterCarry', 'Nosič uveze'],

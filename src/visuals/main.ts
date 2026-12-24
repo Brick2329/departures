@@ -10,6 +10,8 @@ import { BAG_NAMES, beltSuitcase, handBag, HAND_BAGS, suitcase, tray, VARIANTS }
 import { face, Model, paint, project, type G, type Prim } from '../render/iso/iso.ts'
 import { BELT_Z, chair, objectModel, wallModel, workPhase, type Options } from '../render/iso/objects.ts'
 import { LOOKS, person, STAFF, type Look, type Pose } from '../render/iso/people.ts'
+import { busModel, carModel, lampModel, shelterModel } from '../render/iso/road.ts'
+import { SHOP_LOOKS } from '../render/iso/shops.ts'
 import { gateSpot } from '../data/gate.ts'
 import { gateToMap } from '../sim/world/gateroom.ts'
 import { button, byId, el, logo } from '../ui/dom.ts'
@@ -156,8 +158,8 @@ const NOTES: Partial<Record<Kind, string>> = {
   entrance: 'Prosklené točité dveře, křídla se otáčejí', counter: 'Pracovník za pultem, vedle váha, za ním pás. Zabírá 2×2 pole', deposit: 'Válečky a šipka dolů do boxu',
   xray: 'Při skenování svítí zelené světlo zevnitř, obsluha sedí u obrazovky. Zabírá 3×2 pole', frame: 'Vedle stojí pracovník s ručním detektorem. Zabírá 1×2 pole. Cestující v něm chvíli stojí s rozpaženýma rukama', reclaim: 'Válečky a šipka nahoru, prázdné boxy se vrší na konci',
   returns: 'Výška sloupce ukazuje zásobu', gate: 'Čekárna s 20 sedačkami. Pult a dveře jsou u vnější stěny, tubus vede k letadlu. Volný gate je prázdný', merger: 'Šipky se sbíhají', splitter: 'Šipky se rozbíhají, cedule ukazuje filtr',
-  crossing: 'Dva pásy pod společnou stříškou', tunnel: 'Tmavší a nižší než rentgen, se znakem kufru', loader: 'Nákladový otvor vedle gatu, venku čeká vozík', underpass: 'Pás vede pod podlahou, lidé přejdou po krytu',
-  shop: 'Regály vzadu, pult vpředu. Zboží má tlumené barvy. Zabírá 2×2 pole', check: 'Kontrolka na oblouku svítí žlutě, když pracovník prověřuje podezřelý box. Zabírá 2×2 pole', search: 'Rohož se zástěnou, cestující stojí před pracovníkem', chute: 'Nižší než tunel kufrů, vede prázdné boxy zpátky',
+  crossing: 'Dva pásy pod společnou stříškou', tunnel: 'Vznikne sám, když pás kufrů přejede stěnu', loader: 'Nákladový otvor vedle gatu, venku čeká vozík', underpass: 'Pás vede pod podlahou, lidé přejdou po krytu',
+  shop: 'Bez dveří, lidé vejdou dovnitř. Vzadu regály a pokladna, čtyři podoby se střídají samy. Zabírá 2×2 pole', check: 'Kontrolka na oblouku svítí žlutě, když pracovník prověřuje podezřelý box. Zabírá 2×2 pole', search: 'Rohož se zástěnou, cestující stojí před pracovníkem', chute: 'Vznikne sám, když pás vede přes stěnu zpátky do haly',
 }
 const ORDER: Kind[] = ['entrance', 'counter', 'deposit', 'returns', 'xray', 'reclaim', 'frame', 'gate', 'tunnel', 'loader', 'belt', 'underpass', 'merger', 'splitter', 'crossing', 'shop', 'check', 'search', 'chute']
 
@@ -201,10 +203,18 @@ ORDER.forEach((kind, i) => {
     ...(fixed ? [] : [new Board(458, square ? 240 : 120, 1, (g) => {
       for (let rot = 0; rot < 4; rot++) {
         const [x, y] = square ? [140 + (rot % 2) * 180, 72 + Math.floor(rot / 2) * 112] : [58 + rot * 114, 66]
-        at(g, x, y, (c) => place(c, kind, rot, options()))
+        at(g, x, y, (c) => place(c, kind, rot, { ...options(), variant: rot }))
       }
     }, true)])))
 })
+// Obchody z přední strany a co stojí u příjezdové cesty
+byId('shops').append(new Board(960, 210, 1, (g) => {
+  SHOP_LOOKS.forEach((_, variant) => at(g, 120 + variant * 240, 120, (c) => { c.scale(1.6, 1.6); place(c, 'shop', 0, { variant, work: workPhase(time) }) }))
+}, true).canvas)
+byId('road').append(new Board(960, 190, 1, (g) => {
+  const models = [carModel('#D9DCDB', true, false), carModel('#C3C9CE', false, true), busModel(), shelterModel(), lampModel()]
+  models.forEach((m, i) => at(g, [120, 270, 470, 700, 860][i], [80, 80, 60, 80, 110][i], (c) => { c.scale(1.4, 1.4); paint(c, m.prims) }))
+}).canvas)
 byId('branded').append(new Board(960, 560, 1, (g) => {
   airlines.forEach((a, i) => {
     const [x, y] = [(i % 2) * 480, Math.floor(i / 2) * 280]

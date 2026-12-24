@@ -53,6 +53,7 @@ export function moveBelts(w: World): void {
     if (c.slow[i] === 1 && c.prog[i] === c.dur[i] - 1 && !b.screened[item]) judge(w, i, item)
     const dur = holdTicks(w, i, item)
     if (c.prog[i] < dur) c.prog[i]++
+    if (c.slow[i] === 1 && b.alert[item] === Alert.OPENED && c.prog[i] > c.dur[i] && c.prog[i] < dur) w.objects.get(c.obj[i])!.held++
     if (c.split[i] && c.prog[i] >= dur && (c.group[i] !== b.owner[item] || c.out[i] < 0)) {
       chooseBranch(w, i, item)
     }

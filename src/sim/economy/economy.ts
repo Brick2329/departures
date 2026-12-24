@@ -1,9 +1,7 @@
 import { airlines } from '../../data/airlines.ts'
-import { contractDefs, makeContract, type Contract, type ContractKind } from '../../data/contracts.ts'
+import { contractDefs, makeContract, type Contract } from '../../data/contracts.ts'
 import { valueOf } from '../world/level.ts'
 import type { Flight, World } from '../state.ts'
-
-const OFFERS = 3
 
 /** Zůstatek a cena všech staveb dohromady. */
 export function netWorth(w: World): number {
@@ -33,32 +31,21 @@ export function newDay(w: World, wages: number): void {
   w.wagesPaid += paid
   w.incomeToday = 0
   w.salesToday = 0
+  for (const o of w.objects.values()) o.held = 0
   w.offers = []
   refreshOffers(w)
 }
 
-/** Doplní nabídku podle reputace. Nenabízí stejný druh letu téže společnosti dvakrát. */
+/** Každá společnost, se kterou hráč ještě nemá smlouvu, nabízí lety svého druhu. */
 export function refreshOffers(w: World): void {
-  const open: [ContractKind, number][] = []
-  for (const kind of Object.keys(contractDefs) as ContractKind[]) {
-    if (w.reputation < contractDefs[kind].reputation) continue
-    airlines.forEach((a, i) => {
-      if (w.reputation < a.reputation) return
-      const taken = [...w.offers, ...w.contracts].some((c) => c.kind === kind && c.airline === i)
-      if (!taken) open.push([kind, i])
-    })
-  }
-  while (w.offers.length < OFFERS && open.length > 0) {
-    // Dokud hráč nemá druhou společnost, je mezi nabídkami vždy: otevírá třídění.
-    const fresh = open.findIndex(([, i]) => !w.contracts.some((c) => c.airline === i) && !w.offers.some((c) => c.airline === i))
-    const pick = !w.sortingUnlocked && fresh >= 0 ? fresh : w.rng.int(0, open.length - 1)
-    const [kind, airline] = open.splice(pick, 1)[0]
-    const base = contractDefs[kind].reward
-    w.offers.push(makeContract(kind, airline, {
+  airlines.forEach((a, i) => {
+    if (!w.data.unlockAll && w.reputation < a.reputation) return
+    if ([...w.offers, ...w.contracts].some((c) => c.airline === i)) return
+    w.offers.push(makeContract(a.kind, i, {
       id: w.nextContractId++,
-      reward: Math.round((base * w.rng.int(90, 115)) / 1000) * 10,
+      reward: Math.round((contractDefs[a.kind].reward * w.rng.int(90, 115)) / 1000) * 10,
     }))
-  }
+  })
 }
 
 export function acceptContract(w: World, id: number): boolean {

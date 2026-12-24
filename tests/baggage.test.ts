@@ -13,7 +13,15 @@ test('letadlo čeká na všechny odbavené kufry', () => {
   const last = basicLine.findIndex(([k, x, y]) => k === 'belt' && x === 18 && y === 12)
   sim.execute({ type: 'remove', id: ids[last] })
   sim.step(200)
-  // Bez pásu až k nakládce přepážka cestující s kufrem nepřijme.
+  // Ke gatu bez pásu kufrů let vůbec nepřiletí.
+  expect(w.flights.size).toBe(0)
+  expect(w.ofKind('gate').some((g) => g.fed)).toBe(false)
+  sim.build([basicLine[last]])
+  sim.step(200)
+  // Když se pás přeruší za provozu, přepážka cestující s kufrem nepřijme.
+  const belt = w.objectAt[12 * w.width + 18]
+  sim.execute({ type: 'remove', id: belt })
+  sim.step(200)
   expect(sim.problems().noBagRoute).toBeGreaterThan(0)
   sim.build([basicLine[last]])
   runUntil(sim, () => { const f = [...w.flights.values()][0]; return f.boarded > 0 && f.loaded > 0 }, 20_000)

@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest'
+import { makeContract } from '../src/data/contracts.ts'
 import { basicLine, branchedLine } from '../src/data/layouts.ts'
 import { Sim } from '../src/sim/sim.ts'
 import { Stage } from '../src/sim/state.ts'
 import { audit, runUntil } from './helpers.ts'
 
 test('všech 12 cestujících projde celou cestu a letadlo odletí', () => {
-  const sim = new Sim()
+  const sim = new Sim({ contracts: [makeContract('regional', 0, { alarm: 0 })] })
   sim.build(basicLine)
   const w = sim.world
   const seen = new Map<number, number[]>()
