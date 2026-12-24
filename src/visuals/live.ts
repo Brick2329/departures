@@ -10,7 +10,7 @@ import { LOOKS, person, STAFF } from '../render/iso/people.ts'
 import { Sim } from '../sim/sim.ts'
 import { AIRLINE_SHIFT, CARRIES, HAS_BAG, HEADER, IS_BAG, NEEDS_TRAYS, STRIDE, STUCK } from '../sim/snapshot.ts'
 import { feedOf } from '../sim/belts/cells.ts'
-import { State, type GameObject } from '../sim/state.ts'
+import { FILTER_ALERT, State, type GameObject } from '../sim/state.ts'
 import { accessDir, DX, DY } from '../sim/world/geometry.ts'
 
 export const LIVE_W = 39 * 32 + 40
@@ -78,6 +78,7 @@ export class Live {
     for (const o of w.objects.values()) {
       prims.push(...objectModel(o.kind, o.x, o.y, o.rot, o.flip, {
         airline: airlines[o.airline], move: this.time, trays: o.trays,
+        level: o.level, filterAlert: o.filter === FILTER_ALERT,
         filter: airlines[o.filter] ?? null, filterOut: o.filterOut, bend: this.bend(o), ends: 3, number: o.kind === 'gate' ? ++gates : 0, active: this.active(o),
         work: this.working(o) ? workPhase(this.time + o.id) : undefined,
       }).prims)
@@ -96,7 +97,7 @@ export class Live {
         const rot = Math.max(0, w.cells.dir[cell] ?? 0)
         if (e.flags & IS_BAG) prims.push(...beltSuitcase(x, y, BELT_Z, rot, w.boxes.f.shape[e.id], airline).prims)
         else {
-          const first = (w.boxes.f.last[e.id] ?? 0) === 1
+          const first = (w.boxes.f.shape[e.id] ?? 0) === 1
           prims.push(...tray(x, y, BELT_Z, rot, { type: first ? look.bag : 'things', variant: first ? look.variant : e.id % 3, airline }).prims)
         }
         continue

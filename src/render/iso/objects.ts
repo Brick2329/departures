@@ -22,6 +22,10 @@ export interface Options {
   /** Boxy u vratného bodu a prázdné boxy u vyzvednutí. */
   trays?: number
   filter?: Airline | null
+  /** Rozdělovač vybírá podezřelé boxy. */
+  filterAlert?: boolean
+  /** Kolik vylepšení objekt má. Vidět je samoobsluha a přístup z obou stran. */
+  level?: number
   filterOut?: number
   number?: number
   /** Objekt zrovna pracuje: rentgen skenuje, rám kontroluje, váha váží. */
@@ -175,11 +179,11 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
           rr(g, cx - 0.3, cy - 0.035, 0.34, 0.07, 0.03, '#fff')
         }
       })
-      if (!merge && o.filter) {
+      if (!merge && (o.filter || o.filterAlert)) {
         const f = o.filter
         // Značka filtru stojí na straně, kam vybraná společnost odbočí.
         const [u, v] = [[0.97, 0.94], [0.06, 0.94], [0.06, 0.06]][o.filterOut ?? 0]
-        m.sprite(u, v, 0, 0.08, 1.2, (g) => companySign(g, f, 28, 13))
+        m.sprite(u, v, 0, 0.08, 1.2, (g) => (f ? companySign(g, f, 28, 13) : iconSign(g, 'lens', 28)))
       }
       break
     }
@@ -218,6 +222,7 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
     case 'deposit':
       lane(m, 0, 2, rollers(move))
       m.box(0, 0.9, 0.16, 2, 0.1, 0.1, C.light)
+      if (o.level) m.box(0, 0, 0.16, 2, 0.1, 0.1, C.light)
       m.box(0.96, 0.84, 0.26, 0.08, 0.16, 0.2, C.metal)
       post(m, 0.06, 0.05, 'drop')
       break
@@ -225,6 +230,7 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
     case 'reclaim':
       lane(m, 0, 2, rollers(move))
       m.box(0, 0.9, 0.16, 2, 0.1, 0.1, C.light)
+      if (o.level) m.box(0, 0, 0.16, 2, 0.1, 0.1, C.light)
       m.box(1.94, 0.14, 0.2, 0.06, 0.72, 0.22, C.metal)
       if (o.trays && !o.bare) trayStack(m, 1.6, 0.5, BELT_Z, Math.min(o.trays, 10))
       post(m, 0.06, 0.05, 'pick')
@@ -254,7 +260,10 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
 
     case 'counter':
       lane(m, 0, 2, flow)
-      staff(m, o, 'agent', 0.52, 1.24, 0, 0.12, 1.35, { dir: dirOf(m, 'v+'), work: o.work })
+      // Samoobsluha má místo pracovníka stojan s obrazovkou.
+      if ((o.level ?? 0) >= 2) {
+        m.box(0.3, 1.5, 0.65, 0.44, 0.08, 0.62, C.ink, { 'v+': (g, w, h) => { rr(g, 0.04, 0.05, w - 0.08, h - 0.1, 0.03, '#DDEBE6'); rr(g, 0.09, 0.12, w - 0.18, 0.08, 0.02, a?.color ?? C.dark); rr(g, 0.09, 0.27, w - 0.18, 0.05, 0.02, '#7FB3A0'); rr(g, 0.09, 0.37, w - 0.26, 0.05, 0.02, '#7FB3A0') } })
+      } else staff(m, o, 'agent', 0.52, 1.24, 0, 0.12, 1.35, { dir: dirOf(m, 'v+'), work: o.work })
       m.box(0.04, 1.64, 0, 0.96, 0.26, 0.6, C.light, { 'v+': (g, w, h, dir) => brandFront(g, w, h, dir, a) })
       m.box(0, 1.6, 0.6, 1.04, 0.34, 0.05, C.pale)
       m.box(0.72, 1.68, 0.65, 0.2, 0.06, 0.2, C.dark)
@@ -267,6 +276,27 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       if (a) m.sprite(0.06, 1.06, 0, 0.08, 1.8, (g) => companySign(g, a, 52, 17))
       break
 
+    case 'shop':
+      shop(m, o)
+      break
+
+    case 'check':
+      checkPoint(m, o, flow)
+      break
+
+    case 'search':
+      searchPoint(m, o)
+      break
+
+    case 'chute':
+      lane(m, 0, 2, flow)
+      m.box(0.5, 0, 0, 1.45, 0.14, 0.72, C.metal)
+      m.box(0.5, 0.86, 0, 1.45, 0.14, 0.72, C.metal)
+      m.box(0.54, 0.14, 0.62, 0.05, 0.72, 0.1, C.ink)
+      m.box(0.5, 0, 0.72, 1.45, 1, 0.08, C.wall)
+      m.sprite(1.22, 0.5, 0.8, 0.3, 0.6, (g) => iconSign(g, 'trays', 9))
+      break
+
     case 'loader':
       loadingDock(m, o, flow)
       break
@@ -276,6 +306,59 @@ export function objectModel(kind: Kind, x: number, y: number, rot = 0, flip = fa
       break
   }
   return m
+}
+
+/** Tlumené barvy zboží, výrazné patří jen společnostem. */
+const GOODS = ['#C9B79C', '#A7B7A3', '#C7A79B', '#9FB0BC', '#D8CDB4', '#B3A5B5']
+
+/** Obchod: vzadu regály, vpředu pult s pokladnou, zákazníci stojí před ním. */
+function shop(m: Model, o: Options): void {
+  m.box(0, 0, 0, 2, 2, 0.03, '#D8D2C6')
+  const shelf = (rows: number, step: number): Decal => (g, w, h) => {
+    rr(g, 0.04, 0.05, w - 0.08, h - 0.08, 0.02, C.pale)
+    const rh = (h - 0.12) / rows
+    for (let r = 0; r < rows; r++) {
+      let k = r * 2
+      for (let x = 0.09; x < w - step; x += step) {
+        const tall = rh * (0.5 + ((k * 7 + r * 3) % 4) * 0.09)
+        rr(g, x, 0.07 + (r + 1) * rh - tall - 0.03, step * 0.74, tall, 0.02, GOODS[k++ % GOODS.length])
+      }
+      g.fillStyle = C.metal
+      g.fillRect(0.04, 0.07 + (r + 1) * rh - 0.03, w - 0.08, 0.03)
+    }
+  }
+  m.box(0.04, 0.04, 0.03, 1.92, 0.3, 1.2, C.object, { 'v+': shelf(3, 0.16) })
+  m.box(0.04, 0.34, 0.03, 0.3, 0.86, 0.86, C.object, { 'u+': shelf(2, 0.15) })
+  if ((o.level ?? 0) >= 1) m.box(1.66, 0.34, 0.03, 0.3, 0.86, 0.86, C.object, { 'u-': shelf(2, 0.15) })
+  staff(m, o, 'agent', 1.0, 1.12, 0.03, 0.12, 1.35, { dir: dirOf(m, 'v+'), work: o.work })
+  m.box(0.1, 1.56, 0.03, 1.8, 0.32, 0.52, C.light, { 'v+': (g, w, h) => {
+    for (let x = 0; x < w - 0.01; x += 0.3) rr(g, x + 0.03, 0.08, 0.24, h - 0.16, 0.02, x % 0.6 < 0.3 ? '#C9B79C' : '#DCCFB8')
+  } })
+  m.box(0.06, 1.52, 0.55, 1.88, 0.4, 0.05, C.pale)
+  m.box(1.3, 1.6, 0.6, 0.26, 0.2, 0.16, C.dark, { 'v-': (g, w, h) => rr(g, 0.03, 0.03, w - 0.06, h - 0.06, 0.02, o.active ? C.scan : '#7FB3A0') })
+  for (const [u, c] of [[0.3, 0], [0.46, 2], [0.62, 3]] as const) m.box(u, 1.66, 0.6, 0.1, 0.1, 0.14, GOODS[c])
+  post(m, 0.06, 1.95, 'shop', 44)
+}
+
+/** Dodatečná kontrola: pás a vedle něj pracovník se stolem a testovacím přístrojem. */
+function checkPoint(m: Model, o: Options, flow: Decal): void {
+  lane(m, 0, 2, flow)
+  m.box(1.04, 0, 0.2, 0.08, 0.1, 0.72, C.metal)
+  m.box(1.04, 0.9, 0.2, 0.08, 0.1, 0.72, C.metal)
+  m.box(1.0, 0, 0.92, 0.16, 1, 0.12, C.light, { 'u+': lamp(o.active ? C.queue : C.good), 'u-': lamp(o.active ? C.queue : C.good) })
+  m.box(0.08, 1.12, 0, 0.78, 0.76, 0.48, C.object, { top: (g, w, h) => rr(g, 0.06, 0.06, w - 0.12, h - 0.12, 0.04, C.light) })
+  m.box(0.16, 1.24, 0.48, 0.4, 0.5, 0.24, C.dark, { top: (g, w) => rr(g, 0.06, 0.08, w - 0.12, 0.18, 0.03, o.active ? C.queue : '#7FB3A0'), 'v+': (g, w, h) => rr(g, 0.05, 0.06, w - 0.1, h - 0.14, 0.02, '#5B6675') })
+  staff(m, o, 'guard', 1.5, 1.34, 0, 0.12, 1.35, { dir: dirOf(m, 'v-'), wand: o.active ? 0.5 + 0.5 * Math.sin((o.move ?? 0) * 4) : 0 })
+  post(m, 0.05, 1.95, 'lens', 40)
+}
+
+/** Ruční prohlídka: rohož se zástěnou a pracovník s detektorem, cestující stojí před ním. */
+function searchPoint(m: Model, o: Options): void {
+  m.box(0.04, 0.04, 0, 0.92, 0.92, 0.03, C.metal, { top: (g, w, h) => rr(g, 0.08, 0.08, w - 0.16, h - 0.16, 0.05, C.dark) })
+  m.box(0.04, 0.04, 0.03, 0.92, 0.07, 1.0, C.light, { 'v+': (g, w, h) => rr(g, 0.08, 0.1, w - 0.16, h - 0.2, 0.03, C.object) })
+  m.box(0.04, 0.11, 0.03, 0.07, 0.5, 1.0, C.light)
+  staff(m, o, 'guard', 0.54, 0.62, 0.03, 0.12, 1.35, { dir: dirOf(m, 'v+'), wand: o.active ? 0.5 + 0.5 * Math.sin((o.move ?? 0) * 4) : 0 })
+  post(m, 0.92, 0.1, 'hand', 44)
 }
 
 /** Fáze práce s doklady v čase: chvíli čte, chvíli píše. */

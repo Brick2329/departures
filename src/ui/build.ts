@@ -14,6 +14,7 @@ type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kin
 const KINDS: [Kind, string][] = [
   ['counter', '1'], ['deposit', '2'], ['belt', '3'], ['xray', '4'], ['frame', '5'], ['reclaim', '6'],
   ['returns', '7'], ['tunnel', '8'], ['underpass', '9'], ['merger', '0'], ['splitter', '-'], ['crossing', '='],
+  ['shop', 'O'], ['check', 'C'], ['search', 'H'], ['chute', 'V'],
 ]
 
 interface Hooks {
@@ -24,7 +25,9 @@ interface Hooks {
   toggleOverlay: () => void
   toggleContracts: () => void
   /** Klepnutí na zamčenou stavbu. */
-  locked: () => void
+  locked: (e: BuildError) => void
+  /** Další vylepšení vybraného objektu. */
+  upgrade: () => void
 }
 
 /** Stavění myší a klávesami. Platnost ověřuje stejným pravidlem jako simulace. */
@@ -44,6 +47,7 @@ export class Builder {
   private money = 0
   private free = false
   private sorting = false
+  private reputation = 0
   private hint = ''
   private readonly buttons = new Map<string, HTMLButtonElement>()
   private readonly view: View
@@ -75,40 +79,43 @@ export class Builder {
     this.mirror.resizeMaps()
     for (const o of list) if (o.mouth >= 0) this.mirror.reserved[o.mouth] = 1
     if (!this.objects.has(this.selected)) this.pick(0)
-    this.showFunds(this.money, this.free, this.sorting)
+    this.showFunds(this.money, this.free, this.sorting, this.reputation)
     if (this.tool.type === 'move' && !this.objects.has(this.tool.id)) this.use({ type: 'select' })
     this.draw()
   }
 
   /** Ceny a zámky v liště. */
-  setFunds(money: number, free: boolean, sorting: boolean): void {
-    if (this.money !== money || this.free !== free || this.sorting !== sorting) this.showFunds(money, free, sorting)
+  setFunds(money: number, free: boolean, sorting: boolean, reputation: number): void {
+    if (this.money !== money || this.free !== free || this.sorting !== sorting || this.reputation !== reputation) this.showFunds(money, free, sorting, reputation)
   }
 
-  private showFunds(money: number, free: boolean, sorting: boolean): void {
+  private showFunds(money: number, free: boolean, sorting: boolean, reputation: number): void {
+    this.reputation = reputation
     this.money = money
     this.free = free
     this.sorting = sorting
     for (const [kind] of KINDS) {
       const b = this.buttons.get(kind)!
       const def = this.mirror.data.objects[kind]
-      const locked = this.isLocked(kind)
-      b.classList.toggle('locked', locked)
+      const locked = this.lockOf(kind)
+      b.classList.toggle('locked', locked !== null)
       b.classList.toggle('poor', !locked && !free && money < def.price)
-      b.title = locked ? 'Odemkne se s kontraktem druhé společnosti' : def.wage ? `Mzda ${czk(def.wage * def.staff)} za den` : ''
-      b.querySelector('small')!.textContent = locked ? 'zamčeno' : free ? 'zdarma' : czk(def.price)
+      b.title = locked === 'locked' ? 'Odemkne se s kontraktem druhé společnosti' : locked ? `Odemkne se při reputaci ${def.reputation}` : def.wage ? `Mzda ${czk(def.wage * def.staff)} za den` : ''
+      b.querySelector('small')!.textContent = locked === 'reputation' ? `reputace ${def.reputation}` : locked ? 'zamčeno' : free ? 'zdarma' : czk(def.price)
     }
     const lane = this.buttons.get('lane')!
     lane.title = 'Vyznač páskami, kudy se má fronta vinout'
     this.draw()
   }
 
-  private isLocked(kind: Kind): boolean {
-    return !this.free && !this.sorting && this.mirror.data.objects[kind].locked === true
+  private lockOf(kind: Kind): BuildError | null {
+    const def = this.mirror.data.objects[kind]
+    return this.free ? null : def.locked && !this.sorting ? 'locked' : this.reputation < (def.reputation ?? 0) ? 'reputation' : null
   }
 
   use(tool: Tool): void {
-    if (tool.type === 'build' && this.mirror && this.isLocked(tool.kind)) return this.hooks.locked()
+    const lock = tool.type === 'build' && this.mirror ? this.lockOf(tool.kind) : null
+    if (lock) return this.hooks.locked(lock)
     this.tool = tool
     this.path = null
     if (tool.type === 'build' || tool.type === 'remove') this.pick(0)
@@ -122,6 +129,8 @@ export class Builder {
       : tool.type === 'build' && tool.kind === 'belt' ? 'Táhni ve směru jízdy · R otočit jeden pás · Esc konec'
       : tool.type === 'build' && tool.kind === 'returns' ? `Odkládání musí být do ${this.mirror?.data.returnRange ?? 6} polí · Esc konec`
       : tool.type === 'build' && tool.kind === 'underpass' ? 'Pás pod podlahou, lidé přes něj přejdou · R otočit · Esc konec'
+      : tool.type === 'build' && tool.kind === 'check' ? 'Veď do ní pás z rozdělovače s filtrem Podezřelé a odtud zpátky · R otočit · F obsluha z druhé strany · Esc konec'
+      : tool.type === 'build' && tool.kind === 'chute' ? 'Od konce vyzvednutí sem a odtud k vratnému bodu veď pás · Esc konec'
       : wall ? 'Přilne ke stěně · Esc konec' : 'R otočit · F přístup z druhé strany · Esc konec'
     byId('stage').dataset.tool = tool.type === 'move' ? 'build' : tool.type
     this.draw()
@@ -169,6 +178,8 @@ export class Builder {
   /** Umístění pod kurzorem. Průchody přilnou ke stěně a nedají se otočit. */
   private spot(kind: Kind): { x: number; y: number; rot: number } {
     const def = this.mirror.data.objects[kind]
+    // Vratný tunel vede opačně, druhé pole ve směru jízdy má taky ve stěně.
+    if (kind === 'chute') return { x: this.mirror.wallX, y: this.hover.y, rot: 2 }
     if (def.zone === 'wall') return { x: this.mirror.wallX - Math.floor(def.length / 2), y: this.hover.y, rot: 0 }
     const across = this.rot % 2 === 1
     const w = across ? def.width : def.length
@@ -402,6 +413,7 @@ export class Builder {
       else if (e.code === 'KeyR') this.rotate()
       else if (e.code === 'KeyF') { this.flip = !this.flip; this.draw() }
       else if (e.code === 'KeyM') this.startMove()
+      else if (e.code === 'KeyU') { if (this.selected) this.hooks.upgrade() }
       else if (e.code === 'KeyP') this.use({ type: 'lane' })
       else if (e.code === 'KeyX') this.use({ type: 'remove' })
       else if (e.key === 'Delete' || e.key === 'Backspace') this.removeSelected()
@@ -412,9 +424,10 @@ export class Builder {
   }
 }
 
-/** Číslice podle polohy klávesy, na české klávesnici jsou bez Shiftu písmena. */
+/** Klávesa stavby podle polohy, na české klávesnici jsou bez Shiftu písmena. */
 function digit(e: KeyboardEvent): string {
   if (/^(Digit|Numpad)\d$/.test(e.code)) return e.code.slice(-1)
   if (e.code === 'Equal') return '='
+  if (['KeyO', 'KeyC', 'KeyH', 'KeyV'].includes(e.code)) return e.code.slice(-1)
   return e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : ''
 }

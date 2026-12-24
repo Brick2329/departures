@@ -1,5 +1,6 @@
 import { airlines } from '../../data/airlines.ts'
 import { contractDefs, makeContract, type Contract, type ContractKind } from '../../data/contracts.ts'
+import { valueOf } from '../world/level.ts'
 import type { Flight, World } from '../state.ts'
 
 const OFFERS = 3
@@ -7,7 +8,7 @@ const OFFERS = 3
 /** Zůstatek a cena všech staveb dohromady. */
 export function netWorth(w: World): number {
   let sum = w.money
-  for (const o of w.objects.values()) sum += w.data.objects[o.kind].price + o.lane.length * w.data.lanePrice
+  for (const o of w.objects.values()) sum += valueOf(w, o)
   return sum
 }
 
@@ -15,8 +16,11 @@ export function payFlight(w: World, f: Flight): void {
   const reward = f.reward * f.total
   w.money += reward
   w.incomeToday += reward
-  w.reputation += f.total
-  w.departures.push({ airline: f.airline, flight: f.id, reward })
+  // Za odlet polovina, za spokojené cestující druhá.
+  w.reputation += Math.round((f.total + f.happy) / 2)
+  const happy = Math.round((f.happy / f.total) * 100)
+  w.mood = w.mood < 0 ? happy : Math.round(w.mood * 0.6 + happy * 0.4)
+  w.departures.push({ airline: f.airline, flight: f.id, reward, happy })
   if (w.departures.length > 20) w.departures.shift()
   refreshOffers(w)
 }
@@ -28,6 +32,7 @@ export function newDay(w: World, wages: number): void {
   w.money -= paid
   w.wagesPaid += paid
   w.incomeToday = 0
+  w.salesToday = 0
   w.offers = []
   refreshOffers(w)
 }

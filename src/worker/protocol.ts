@@ -43,6 +43,7 @@ export interface MapObject {
   usable: boolean
   issue: Issue
   airline: number
+  level: number
   filter: number
   filterOut: number
   /** Přepážka: vede od ní pás kufrů až k nakládce její společnosti. */
@@ -85,6 +86,9 @@ export interface Info {
   wages: { perDay: number; paid: number }
   money: number
   incomeToday: number
+  salesToday: number
+  /** Spokojenost posledních letů v procentech, -1 = ještě nic neodletělo. */
+  mood: number
   reputation: number
   /** Stavění zdarma v ladicí scéně. */
   sandbox: boolean
@@ -99,7 +103,14 @@ export interface Info {
   persist: boolean
   day: number
   status: ObjectStatus[]
-  selected: { id: number; queue: number; coming: number; busy: number; perMinute: number; boxes: number } | null
+  selected: { id: number; queue: number; coming: number; busy: number; perMinute: number; boxes: number
+    slots: number; wage: number; earned: number
+    /** Kolik vrátí zbourání. */
+    value: number
+    level: number
+    /** Další vylepšení. U pásu platí pro `count` polí naráz. */
+    upgrade: { name: string; text: string; price: number; count: number } | null
+  } | null
   /** Průměrná doba jednoho tiku (ms). */
   tickMs: number
 }

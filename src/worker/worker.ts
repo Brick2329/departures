@@ -2,6 +2,7 @@ import { firstContract } from '../data/contracts.ts'
 import { gameData } from '../data/game.ts'
 import { itemBit, Item, perMinute, toTicks, type World } from '../sim/state.ts'
 import { deserialize, SaveError, serialize } from '../sim/save.ts'
+import { nextUpgrade, slotsOf, valueOf, wageOf } from '../sim/world/level.ts'
 import { landPrice } from '../sim/world/expand.ts'
 import { readSave, writeSave } from './storage.ts'
 import { feedOf, leads, strandedBoxes } from '../sim/belts/cells.ts'
@@ -146,7 +147,7 @@ function sendMap(): void {
     objects: [...w.objects.values()].map((o) => ({
       id: o.id, kind: o.kind, x: o.x, y: o.y, rot: o.rot, flip: o.flip,
       tiles: o.tiles, spots: o.spots, chain: o.chain, exit: o.exit, lane: o.lane, mouth: o.lane.length ? mouthOf(w, o.lane) : -1, feed: feedOf(w, o), usable: o.usable, issue: o.issue,
-      airline: o.airline, filter: o.filter, filterOut: o.filterOut,
+      airline: o.airline, level: o.level, filter: o.filter, filterOut: o.filterOut,
       bags: o.kind === 'counter' && o.airline >= 0 && leads(w, o, itemBit(Item.BAG, o.airline)),
     })),
   })
@@ -165,9 +166,12 @@ function sendInfo(): void {
   if (o) {
     let boxes = o.pending.length
     if (o.cell >= 0) for (let i = o.cell; i < w.cellCount && w.cells.obj[i] === o.id; i++) if (w.cells.item[i] >= 0) boxes++
+    const next = nextUpgrade(w, o)
     info = {
       id: o.id, queue: o.queue.length, coming: o.kind === 'entrance' ? 0 : o.inbound,
       busy: o.slots.filter((s) => s >= 0).length, perMinute: perMinute(o.log, w.tick), boxes,
+      slots: slotsOf(w, o), wage: wageOf(w, o), earned: o.earned, value: valueOf(w, o), level: o.level,
+      upgrade: next && { name: next.upgrade.name, text: next.upgrade.text, price: next.price, count: next.objects.length },
     }
   }
   post({
@@ -182,7 +186,7 @@ function sendInfo(): void {
       blockers: sim.blockers(), stranded: strandedBoxes(w), selected: info, tickMs,
       trays: { total: w.traysTotal, loose: w.traysLoose, ready: w.ofKind('returns').reduce((n, r) => n + r.trays, 0) },
       wages: { perDay: w.wagesPerDay, paid: w.wagesPaid },
-      money: w.money, incomeToday: w.incomeToday, reputation: w.reputation, sandbox: w.sandbox, sortingUnlocked: w.sortingUnlocked,
+      money: w.money, incomeToday: w.incomeToday, salesToday: w.salesToday, mood: w.mood, reputation: w.reputation, sandbox: w.sandbox, sortingUnlocked: w.sortingUnlocked,
       contracts: w.contracts, offers: w.offers, land: [0, 1, 2, 3].map((d) => landPrice(w, d)),
       departures: w.departures.splice(0), persist,
       day: Math.floor(w.tick / toTicks(w.data.dayLength)) + 1,

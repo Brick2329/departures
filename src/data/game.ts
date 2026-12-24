@@ -1,3 +1,4 @@
+import { upgrades, type Upgrade } from './upgrades.ts'
 import { objects, type Kind, type ObjectDef } from './objects.ts'
 
 export interface GameData {
@@ -34,7 +35,16 @@ export interface GameData {
   trayPrice: number
   /** Parcela je pruh podél celé strany letiště. Cena pole roste s každou koupenou parcelou. */
   land: { rows: number; cols: number; tilePrice: number; growth: number }
+  /** Kolik času má cestující od příchodu, než přestane nakupovat a začne být nespokojený (s). */
+  freeTime: number
+  /** Kolik obchodů nejvýš navštíví. */
+  shopVisits: number
+  /** Kolik procent lidí v rámu pípne. */
+  beepShare: number
+  /** Jak dlouho zdrží rentgen nebo rám ruční prověření, když na ně není zvláštní stanoviště (s). */
+  handSeconds: number
   objects: Record<Kind, ObjectDef>
+  upgrades: Partial<Record<Kind, Upgrade[]>>
 }
 
 export const gameData: GameData = {
@@ -57,5 +67,10 @@ export const gameData: GameData = {
   worthFloor: 16000,
   trayPrice: 100,
   land: { rows: 7, cols: 10, tilePrice: 60, growth: 0.15 },
+  freeTime: 180,
+  shopVisits: 2,
+  beepShare: 8,
+  handSeconds: 20,
   objects,
+  upgrades,
 }

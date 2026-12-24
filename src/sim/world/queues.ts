@@ -1,4 +1,5 @@
 import type { GameObject, World } from '../state.ts'
+import { slotsOf, upgradeOf } from './level.ts'
 import type { Kind } from '../../data/objects.ts'
 import { accessDir, accessTiles, inMap, side, step } from './geometry.ts'
 
@@ -46,7 +47,6 @@ export function rebuildQueues(w: World): void {
     o.chain = []
     o.spots = []
     o.issue = null
-    while (o.slots.length < def.slots) o.slots.push(-1)
     if (o.exit >= 0) w.reserved[o.exit] = 1
     if (o.kind === 'entrance') {
       o.usable = o.exit >= 0 && w.walkable[o.exit] === 1
@@ -76,7 +76,9 @@ export function rebuildQueues(w: World): void {
       o.usable = true
       continue
     }
-    o.spots = accessTiles(w, o.kind, o.tiles, o.rot, o.flip).filter((t) => w.walkable[t] && w.objectAt[t] === 0)
+    const both = upgradeOf(w, o)?.bothSides === true
+    o.spots = [...accessTiles(w, o.kind, o.tiles, o.rot, o.flip), ...(both ? accessTiles(w, o.kind, o.tiles, o.rot, !o.flip) : [])].filter((t) => w.walkable[t] && w.objectAt[t] === 0)
+    while (o.slots.length < slotsOf(w, o)) o.slots.push(-1)
     w.reserve(o)
     o.usable = o.spots.length > 0
     if (o.kind === 'frame') o.usable &&= o.exit >= 0 && w.walkable[o.exit] === 1

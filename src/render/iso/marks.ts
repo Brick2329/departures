@@ -38,7 +38,7 @@ export function arrow(g: G, x: number, y: number, dir: number, size: number, fil
   g.restore()
 }
 
-export type Icon = 'drop' | 'pick' | 'suitcase' | 'in' | 'trays'
+export type Icon = 'drop' | 'pick' | 'suitcase' | 'in' | 'trays' | 'shop' | 'lens' | 'hand'
 
 /** Šedý piktogram na tyči pro stanice bez společnosti. */
 export function iconSign(g: G, icon: Icon, height: number, size = 13): void {
@@ -63,22 +63,36 @@ export function iconSign(g: G, icon: Icon, height: number, size = 13): void {
   } else if (icon === 'in') {
     g.moveTo(-4, 0); g.lineTo(3.6, 0); g.moveTo(0.8, -3); g.lineTo(3.8, 0); g.lineTo(0.8, 3)
     g.stroke()
+  } else if (icon === 'shop') {
+    g.fillRect(-4, -1.8, 8, 6)
+    g.moveTo(-2, -1.8); g.lineTo(-2, -3.2); g.arc(0, -3.2, 2, Math.PI, 0); g.lineTo(2, -1.8)
+    g.stroke()
+  } else if (icon === 'lens') {
+    g.arc(-0.8, -0.8, 2.9, 0, 7)
+    g.moveTo(1.4, 1.4); g.lineTo(4.2, 4.2)
+    g.stroke()
+  } else if (icon === 'hand') {
+    // Postava s rozpaženýma rukama.
+    g.moveTo(-4.4, -1.4); g.lineTo(4.4, -1.4); g.moveTo(0, -1.4); g.lineTo(0, 1.4); g.lineTo(-1.8, 4.6); g.moveTo(0, 1.4); g.lineTo(1.8, 4.6)
+    g.stroke()
+    g.beginPath(); g.arc(0, -4, 1.3, 0, 7); g.fill()
   } else {
     for (const y of [-3.4, -0.8, 1.8]) g.fillRect(-4, y, 8, 1.6)
   }
   g.restore()
 }
 
-/** Bublina nad hlavou: problém, nebo čekání na boxy. */
-export function bubble(g: G, kind: 'stuck' | 'trays', y: number): void {
+/** Bublina: problém, čekání na boxy, nebo poplach u kontroly. */
+export function bubble(g: G, kind: 'stuck' | 'trays' | 'alert', y: number): void {
   const color = kind === 'stuck' ? C.jam : C.queue
   rr(g, -7, y - 13, 14, 13, 4, color)
   g.beginPath()
   g.moveTo(-3, y - 1); g.lineTo(0, y + 3.5); g.lineTo(3, y - 1)
   g.fill()
-  if (kind === 'stuck') {
-    rr(g, -1.2, y - 11, 2.4, 5.6, 1, '#fff')
-    rr(g, -1.2, y - 4.3, 2.4, 2.4, 1, '#fff')
+  if (kind !== 'trays') {
+    const ink = kind === 'stuck' ? '#fff' : C.ink
+    rr(g, -1.2, y - 11, 2.4, 5.6, 1, ink)
+    rr(g, -1.2, y - 4.3, 2.4, 2.4, 1, ink)
   } else {
     g.strokeStyle = C.ink
     g.lineWidth = 1.7

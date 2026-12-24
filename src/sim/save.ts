@@ -1,4 +1,4 @@
-import type { Contract } from '../data/contracts.ts'
+import { contractDefs, type Contract } from '../data/contracts.ts'
 import { gameData, type GameData } from '../data/game.ts'
 import { makeFields, type PoolDump } from './pool.ts'
 import { rebuild } from './world/build.ts'
@@ -7,7 +7,7 @@ import { moveToEdge, widenStations } from './world/upgrade.ts'
 import { CELL_KEYS, World, type Flight, type GameObject } from './state.ts'
 
 /** Zvyš s každou změnou formátu a přidej převod do `MIGRATIONS`. */
-export const SAVE_VERSION = 4
+export const SAVE_VERSION = 5
 
 /** Převod z verze (klíč) na následující. */
 const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
@@ -27,11 +27,31 @@ const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
     }
     s.data = { ...gameData, map: s.data.map }
   },
+  // Verze 5: vylepšení, obchody, typy cestujících a dodatečná kontrola.
+  4: (s) => {
+    for (const o of s.objects) { o.level = 0; o.earned = 0 }
+    const rules = (kind: Contract['kind']) => {
+      const { alarm, unload, shoppers, spend } = contractDefs[kind]
+      return { alarm, unload, shoppers, spend }
+    }
+    s.contracts = s.contracts.map((c) => ({ ...rules(c.kind), ...c }))
+    s.offers = s.offers.map((c) => ({ ...rules(c.kind), ...c }))
+    for (const f of s.flights) {
+      const kind = s.contracts.find((c) => c.id === f.contract)?.kind ?? 'regional'
+      Object.assign(f, rules(kind), { happy: f.boarded })
+    }
+    // Kdo už na letišti je, má volný čas od teď.
+    s.people.fields.born = s.people.fields.alive.map(() => Number(s.tick))
+    const { shape, kind, last } = s.boxes.fields
+    s.boxes.fields.shape = last.map((v, i) => (kind?.[i] ? shape?.[i] ?? 0 : v))
+    s.salesToday = 0
+    s.mood = -1
+  },
 }
 
 /** Čísla a příznaky, které se ukládají beze změny. */
 const SCALARS = [
-  'tick', 'version', 'originX', 'originY', 'parcels', 'nextContractId', 'money', 'reputation', 'incomeToday', 'sortingUnlocked',
+  'tick', 'version', 'originX', 'originY', 'parcels', 'nextContractId', 'money', 'reputation', 'incomeToday', 'salesToday', 'mood', 'sortingUnlocked',
   'nextObjectId', 'strays', 'traysTotal', 'traysLoose', 'wagesPerDay', 'wagesDue', 'wagesPaid',
   'nextFlightId', 'nextEntrance',
 ] as const satisfies readonly (keyof World)[]
@@ -92,7 +112,7 @@ export function deserialize(text: string): World {
     const w = restore(file.world)
     if (file.version < 4) moveToEdge(w)
     if (file.version < 2) widenStations(w)
-    else if (file.version < 4) rebuild(w)
+    else if (file.version < SAVE_VERSION) rebuild(w)
     return w
   } catch {
     throw new SaveError('Uložená hra je poškozená.')

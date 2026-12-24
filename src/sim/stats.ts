@@ -1,4 +1,5 @@
-import { cellTicks } from './belts/move.ts'
+import { holdTicks } from './belts/move.ts'
+import { slotsOf, wageOf } from './world/level.ts'
 import { newDay } from './economy/economy.ts'
 import { PorterState, State, toTicks, type GameObject, type World } from './state.ts'
 
@@ -7,12 +8,7 @@ const WINDOW = 30
 
 export function rebuildWages(w: World): void {
   w.wagesPerDay = 0
-  for (const o of w.objects.values()) {
-    // Volný gate ani jeho nakládka nikoho nezaměstnávají.
-    if ((o.kind === 'gate' || o.kind === 'loader') && o.airline < 0) continue
-    const def = w.data.objects[o.kind]
-    w.wagesPerDay += def.staff * def.wage
-  }
+  for (const o of w.objects.values()) w.wagesPerDay += wageOf(w, o)
 }
 
 /** Mzda nabíhá průběžně a zaplatí se na konci dne, takže bourání těsně před výplatou nic neušetří. */
@@ -24,7 +20,6 @@ export function updateStats(w: World): void {
     w.wagesDue = 0
   }
   const k = 1 / toTicks(WINDOW)
-  const ticks = cellTicks(w)
   for (const o of w.objects.values()) {
     let working = 0
     let blocked = 0
@@ -38,12 +33,12 @@ export function updateStats(w: World): void {
         if (isStuck(w, i)) blocked++
         else if (isServed(w, i)) working++
       }
-      const slots = Math.max(1, w.data.objects[o.kind].slots)
+      const slots = Math.max(1, slotsOf(w, o))
       working = Math.min(1, working / slots)
       blocked = Math.min(1, blocked / slots)
       if (o.kind === 'reclaim' && o.trays >= w.data.reclaimLimit) blocked = 1
     } else if (o.cell >= 0) {
-      ;[working, blocked] = beltLoad(w, o, ticks)
+      ;[working, blocked] = beltLoad(w, o)
     }
     o.working += (working - o.working) * k
     o.blocked += (blocked - o.blocked) * k
@@ -61,9 +56,9 @@ function isStuck(w: World, i: number): boolean {
   return s === State.CHOOSE || s === State.UNLOAD || s === State.WAIT_TRAYS
 }
 
-function beltLoad(w: World, o: GameObject, ticks: number[]): [number, number] {
+function beltLoad(w: World, o: GameObject): [number, number] {
   const c = w.cells
-  const station = o.kind === 'xray' || o.kind === 'tunnel' || o.kind === 'loader'
+  const station = o.kind === 'xray' || o.kind === 'tunnel' || o.kind === 'loader' || o.kind === 'check'
   let moving = 0
   let standing = 0
   let cells = 0
@@ -72,7 +67,7 @@ function beltLoad(w: World, o: GameObject, ticks: number[]): [number, number] {
     if (station && !c.slow[i]) continue
     cells++
     if (c.item[i] < 0) continue
-    if (c.prog[i] >= ticks[c.slow[i]]) standing++
+    if (c.prog[i] >= holdTicks(w, i, c.item[i])) standing++
     else moving++
   }
   return [moving / cells, standing / cells]

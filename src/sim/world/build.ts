@@ -11,6 +11,8 @@ import { expandMap, landPrice } from './expand.ts'
 import { addFixtures, dropEdge, liftEdge } from './fixtures.ts'
 import { hasLane, mouthOf, rebuildQueues } from './queues.ts'
 import { emptyTrays, rebuildTrays } from '../trays/trays.ts'
+import { nextUpgrade, valueOf } from './level.ts'
+import { FILTER_ALERT } from '../state.ts'
 import { rebuildWages } from '../stats.ts'
 
 export type Command =
@@ -22,7 +24,9 @@ export type Command =
   | { type: 'assign'; id: number; airline: number }
   /** Fronta vyznačená páskami: pole od stanice ke konci. Prázdný seznam pásky odstraní. */
   | { type: 'lane'; id: number; tiles: number[] }
-  /** Filtr rozdělovače, airline -1 ho vypne. */
+  /** Koupí další vylepšení, u pásu pro celý souvislý úsek. */
+  | { type: 'upgrade'; id: number }
+  /** Filtr rozdělovače, airline -1 ho vypne, `FILTER_ALERT` vybírá podezřelé boxy. */
   | { type: 'filter'; id: number; airline: number; out: number }
   | { type: 'accept'; id: number }
   | { type: 'endContract'; id: number }
@@ -36,9 +40,9 @@ export type Command =
   | { type: 'tune'; kind: Kind; field: 'seconds' | 'slots' | 'queue' | 'wage' | 'price'; value: number }
   | { type: 'tune'; kind: null; field: GlobalField; value: number }
 
-export type GlobalField = 'beltSpeed' | 'walkSpeed' | 'arrivalWindow' | 'turnaround' | 'returnCapacity' | 'returnRange' | 'reclaimLimit' | 'porterCarry' | 'porterSeconds' | 'dayLength' | 'lanePrice'
+export type GlobalField = 'beltSpeed' | 'walkSpeed' | 'arrivalWindow' | 'turnaround' | 'returnCapacity' | 'returnRange' | 'reclaimLimit' | 'porterCarry' | 'porterSeconds' | 'dayLength' | 'lanePrice' | 'freeTime' | 'shopVisits' | 'beepShare' | 'handSeconds'
 
-export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound' | 'badValue' | 'noMoney' | 'locked' | 'reserve' | 'fixed' | 'laneStart' | 'laneShape' | 'laneExit'
+export type BuildError = 'outOfMap' | 'occupied' | 'wrongZone' | 'noRoomForPeople' | 'notFound' | 'badValue' | 'noMoney' | 'locked' | 'reserve' | 'fixed' | 'laneStart' | 'laneShape' | 'laneExit' | 'reputation' | 'maxLevel'
 export type Result = { ok: true; id: number } | { ok: false; error: BuildError }
 
 const fail = (error: BuildError): Result => ({ ok: false, error })
@@ -54,8 +58,8 @@ export function checkPlacement(
   for (const t of fp.tiles) if ((w.objectAt[t] !== 0 && w.objectAt[t] !== ignore) || (w.laneAt[t] !== 0 && w.laneAt[t] !== ignore)) return 'occupied'
 
   if (def.zone === 'wall') {
-    // Průchod vede z veřejné části do bezpečnostní a středem leží ve stěně.
-    if (rot !== 0) return 'wrongZone'
+    // Průchod vede z veřejné části do bezpečnostní, jen vratný tunel naopak. Druhé pole leží ve stěně.
+    if (rot !== (kind === 'chute' ? 2 : 0)) return 'wrongZone'
     if (side(w, fp.tiles[Math.floor(def.length / 2)]) !== 0) return 'wrongZone'
   } else {
     const s = side(w, fp.tiles[0])
@@ -138,7 +142,7 @@ export function addObject(w: World, kind: Kind, x: number, y: number, rot = 0, f
   const def = w.data.objects[kind]
   const o: GameObject = {
     id: w.nextObjectId++, kind, x, y, rot, flip, airline: -1, filter: -1, filterOut: 0,
-    tiles: [], length: def.length, spots: [], chain: [], lane: [], exit: -1, usable: false, cell: -1,
+    tiles: [], length: def.length, spots: [], chain: [], lane: [], level: 0, earned: 0, exit: -1, usable: false, cell: -1,
     slots: new Array<number>(def.slots).fill(-1),
     queue: [], inbound: 0, pending: [], wantSlot: 0, timer: 0, flight: -1, log: [], issue: null,
     trays: 0, porter: null, working: 0, blocked: 0,
@@ -163,6 +167,8 @@ export function rebuild(w: World): void {
   w.version++
   indexKinds(w)
   w.openTiles()
+  // Při stavění celé linky naráz stačí drahý zbytek spočítat jednou nakonec.
+  if (w.building) return
   rebuildQueues(w)
   rebuildCells(w)
   rebuildTrays(w)
@@ -173,7 +179,7 @@ export function rebuild(w: World): void {
   requeue(w)
 }
 
-const WHOLE = new Set<string>(['slots', 'queue', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry'])
+const WHOLE = new Set<string>(['slots', 'queue', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'shopVisits'])
 const POSITIVE = new Set<string>(['beltSpeed', 'walkSpeed', 'returnCapacity', 'returnRange', 'reclaimLimit', 'porterCarry', 'dayLength'])
 
 /** Nová stanice dostane společnost s kontraktem, která jich zatím má nejméně. */
@@ -211,6 +217,7 @@ export function execute(w: World, c: Command, free = w.sandbox): Result {
     const def = w.data.objects[c.kind]
     if (!free) {
       if (def.locked && !w.sortingUnlocked) return fail('locked')
+      if (w.reputation < (def.reputation ?? 0)) return fail('reputation')
       if (w.money < def.price) return fail('noMoney')
       w.money -= def.price
     }
@@ -276,7 +283,7 @@ export function execute(w: World, c: Command, free = w.sandbox): Result {
   }
 
   if (c.type === 'filter') {
-    if (o.kind !== 'splitter' || (c.airline !== -1 && !airlines[c.airline]) || ![0, 1, 2].includes(c.out)) return fail('badValue')
+    if (o.kind !== 'splitter' || (c.airline !== -1 && c.airline !== FILTER_ALERT && !airlines[c.airline]) || ![0, 1, 2].includes(c.out)) return fail('badValue')
     o.filter = c.airline
     o.filterOut = c.out
     // Už zvolená větev nemusí novému filtru vyhovovat.
@@ -299,11 +306,23 @@ export function execute(w: World, c: Command, free = w.sandbox): Result {
     return { ok: true, id: o.id }
   }
 
+  if (c.type === 'upgrade') {
+    const next = nextUpgrade(w, o)
+    if (!next) return fail('maxLevel')
+    if (!free) {
+      if (w.money < next.price) return fail('noMoney')
+      w.money -= next.price
+    }
+    for (const x of next.objects) x.level++
+    rebuild(w)
+    return { ok: true, id: o.id }
+  }
+
   if (w.data.objects[o.kind].fixed) return fail('fixed')
 
   if (c.type === 'remove') {
-    if (!free) w.money += w.data.objects[o.kind].price
-    dropLane(w, o, free)
+    if (!free) w.money += valueOf(w, o)
+    dropLane(w, o, true)
     empty(w, o)
     w.objects.delete(o.id)
     rebuild(w)

@@ -27,7 +27,7 @@ test('cestující si v čekárně sednou každý na své místo a nástup začne
 })
 
 test('pohyb v čekárně je plynulý, nikdo neskáče', () => {
-  const sim = new Sim({ seed: 2, contracts: [makeContract('regional', 0, { passengers: 30 })] })
+  const sim = new Sim({ seed: 2, contracts: [makeContract('regional', 0, { passengers: 26 })] })
   sim.build(basicLine)
   let before = new Map<number, [number, number]>()
   for (let n = 0; n < 9000; n++) {

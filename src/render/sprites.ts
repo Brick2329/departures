@@ -1,3 +1,4 @@
+import { FILTER_ALERT } from '../sim/state.ts'
 import { airlines, type Airline } from '../data/airlines.ts'
 import { gameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
@@ -14,7 +15,7 @@ export const DOOR_PHASES = 8
 /** Křídla jsou čtyři, po čtvrtotáčce vypadají stejně. */
 const DOOR_PERIOD = Math.PI / 2 / 0.9
 /** Od jaké výšky je díl nad hlavou nebo nad věcí na pásu. */
-const OVERHEAD: Partial<Record<Kind, number>> = { xray: 0.78, tunnel: 0.8, crossing: 0.86, frame: 1.5, gate: 1.35, entrance: 1.2, loader: 0.92 }
+const OVERHEAD: Partial<Record<Kind, number>> = { xray: 0.78, tunnel: 0.8, crossing: 0.86, frame: 1.5, check: 0.9, chute: 0.7, gate: 1.35, entrance: 1.2, loader: 0.92 }
 
 /** Kus objektu v atlasu. Hloubka i poloha jsou vůči levému hornímu rohu objektu na mapě. */
 export interface Part {
@@ -43,6 +44,8 @@ export interface ObjectLook {
   /** Roh pásu a kryty podjezdu, viz `Options`. */
   bend: number
   ends: number
+  /** Úroveň vylepšení, jen když je na objektu vidět. */
+  level: number
 }
 
 /** V kolika natočeních jede šipka zatáčkou. */
@@ -94,7 +97,7 @@ export class Sprites {
     return this.atlas.bake((g) => person(g, look, a, pose), PERSON)
   }
 
-  bubble(kind: 'stuck' | 'trays'): Frame {
+  bubble(kind: 'stuck' | 'trays' | 'alert'): Frame {
     return this.once(`bubble ${kind}`, () => this.atlas.bake((g) => bubble(g, kind, 0), [-10, -16, 10, 6]))
   }
 
@@ -125,6 +128,11 @@ export class Sprites {
     const type = luggage ? LOOKS[look].bag : 'things'
     return this.once(`tray ${rot % 2} ${type} ${variant} ${airline}`, () =>
       this.model(tray(0, 0, BELT_Z, rot % 2, { type, variant, airline: airlines[airline] })))
+  }
+
+  /** Prázdný box na cestě zpátky. */
+  emptyTray(rot: number): Frame {
+    return this.once(`empty ${rot % 2}`, () => this.model(tray(0, 0, BELT_Z, rot % 2, null)))
   }
 
   /** Hromádka prázdných boxů u vratného bodu nebo u vyzvednutí. */
@@ -167,9 +175,10 @@ export class Sprites {
   }
 
   object(o: ObjectLook): ObjectSet {
-    const id = [o.kind, o.rot, o.flip ? 1 : 0, o.airline, o.kind === 'splitter' ? `${o.filter} ${o.filterOut}` : '', o.number, o.bend, o.ends].join(' ')
+    const id = [o.kind, o.rot, o.flip ? 1 : 0, o.airline, o.kind === 'splitter' ? `${o.filter} ${o.filterOut}` : '', o.number, o.bend, o.ends, o.level].join(' ')
     const make = (extra: Options) => objectModel(o.kind, 0, 0, o.rot, o.flip, {
       airline: airlines[o.airline], filter: airlines[o.filter] ?? null, filterOut: o.filterOut, number: o.number,
+      filterAlert: o.filter === FILTER_ALERT, level: o.level,
       bend: o.bend, ends: o.ends, bare: true, ...extra,
     })
     return this.set(id, make, OVERHEAD[o.kind] ?? 9, o.kind)
@@ -186,7 +195,7 @@ export class Sprites {
     if (known) return known
     const model = make({})
     const dark = slice(model.prims, over)
-    const lights = kind === 'xray' || kind === 'counter' || kind === 'frame'
+    const lights = kind === 'xray' || kind === 'counter' || kind === 'frame' || kind === 'check' || kind === 'shop'
     const lit = lights ? slice(make({ active: true, glow: 1 }).prims, over) : null
     const area = areaOf(model.prims)
     const size = kind ? gameData.objects[kind] : { length: 1, width: 1 }

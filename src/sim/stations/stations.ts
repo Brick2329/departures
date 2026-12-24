@@ -1,6 +1,8 @@
+import { slotsOf } from '../world/level.ts'
+import { shopped } from './shops.ts'
 import { queued, tryStep } from '../people/move.ts'
 import { advance, leave, placeInQueue, spotOf } from '../people/people.ts'
-import { boxOf, Loc, record, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
+import { boxOf, Loc, record, Stage, State, type GameObject, type World } from '../state.ts'
 import { distance } from '../world/geometry.ts'
 
 /** Posouvá fronty a posílá lidi z čela na volná místa obsluhy. */
@@ -8,7 +10,7 @@ export function updateQueues(w: World): void {
   const p = w.people.f
   for (const o of w.objects.values()) {
     if (o.queue.length === 0 || o.kind === 'gate' || !o.usable) continue
-    const slots = Math.min(w.data.objects[o.kind].slots, o.slots.length)
+    const slots = Math.min(slotsOf(w, o), o.slots.length)
     for (let n = 0; n < slots && o.queue.length > 0; n++) {
       const s = freeSlot(w, o, slots)
       if (s < 0) break
@@ -61,23 +63,28 @@ export function finishService(w: World, i: number): void {
       b.loc[box] = Loc.PENDING
       b.ref[box] = o.id
       b.last[box] = k === p.boxes[i] - 1 ? 1 : 0
+      // Zavazadlo veze poslední box, v ostatních jsou věci.
+      b.shape[box] = b.last[box]
       o.pending.push(box)
     }
     p.state[i] = State.UNLOAD
+  } else if (o.kind === 'shop') {
+    shopped(w, i, o)
   } else {
     leave(w, i)
-    advance(w, i, Stage.RECLAIM)
+    const beeped = o.kind === 'frame' && p.beep[i] === 1
+    p.beep[i] = 0
+    advance(w, i, beeped ? Stage.SEARCH : Stage.RECLAIM)
   }
 }
 
 /** Nakládka předá kufr letadlu. Počítá se letu, ke kterému patří. */
 export function updateLoaders(w: World): void {
   const c = w.cells
-  const ticks = toTicks(w.data.objects.loader.seconds)
   for (const o of w.ofKind('loader')) {
     const cell = o.cell + o.tiles.length - 1
     const bag = c.item[cell]
-    if (!o.usable || bag < 0 || c.prog[cell] < ticks) continue
+    if (!o.usable || bag < 0 || c.prog[cell] < c.dur[cell]) continue
     c.item[cell] = -1
     const f = w.flights.get(w.boxes.f.flight[bag])
     if (f) f.loaded++

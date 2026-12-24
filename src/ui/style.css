@@ -105,16 +105,17 @@ button[aria-pressed='true'] { background: var(--text); border-color: var(--text)
 .contract p b { color: var(--text); font-weight: 600; }
 .contract button { justify-self: start; margin-top: 4px; }
 #contracts h3, #inspector h3 { font: 600 13px var(--head); margin: 10px 0 6px; }
-#left .stack { display: grid; gap: 6px; }
-#left .stack button { text-align: left; display: flex; justify-content: space-between; gap: 8px; }
+#inspector .stack, #left .stack { display: grid; gap: 6px; }
+#inspector .stack button, #left .stack button { text-align: left; display: flex; justify-content: space-between; gap: 8px; }
 #left > section > p { margin: 0 0 8px; font-size: 13px; }
 #top b.minus { color: var(--jam); }
 #inspector .choice { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+#inspector .stack { margin-bottom: 10px; }
 #inspector .choice button { display: flex; gap: 6px; align-items: center; padding: 4px 8px; }
 
 @media (max-width: 1240px) {
   #left { width: 232px; } #side { width: 276px; }
-  #top { gap: 10px; font-size: 12px; padding: 0 10px; } #top h1 { display: none; } #top button { padding: 4px 6px; } #top .stat b { font-size: 13px; }
+  #top .extra { display: none; } #top { gap: 8px; font-size: 12px; padding: 0 10px; } #top h1 { display: none; } #top button { padding: 4px 6px; } #top .stat b { font-size: 13px; }
   #load { font-size: 13px; }
   #tools { font-size: 12px; } #tools kbd { display: none; } #tools button { padding: 4px 6px; grid-template-columns: auto; } #tools small { font-size: 10px; }
 }

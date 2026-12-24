@@ -7,7 +7,7 @@ import { Rng } from './rng.ts'
 export const TICKS_PER_SECOND = 20
 
 /** Co má cestující ještě před sebou. */
-export const Stage = { COUNTER: 0, DEPOSIT: 1, FRAME: 2, RECLAIM: 3, GATE: 4 } as const
+export const Stage = { COUNTER: 0, DEPOSIT: 1, FRAME: 2, RECLAIM: 3, GATE: 4, SHOP: 5, SEARCH: 6 } as const
 
 /** Co cestující právě dělá. */
 export const State = {
@@ -48,8 +48,15 @@ export const Loc = {
 
 export const MAX_BOXES = 3
 
-/** Co jede po pásu: box z kontroly, nebo odbavený kufr. */
-export const Item = { TRAY: 0, BAG: 1 } as const
+/** Co jede po pásu. */
+export const Item = {
+  TRAY: 0,
+  BAG: 1,
+  /** Jen v maskách: box, který rentgen označil za podezřelý. */
+  ALERT: 2,
+  /** Prázdný box na cestě zpátky k vratnému bodu. */
+  EMPTY: 3,
+} as const
 
 /** Druh a společnost jako jeden bit, aby šel cíl pásu ověřit maskou. */
 export function itemBit(kind: number, airline: number): number {
@@ -57,18 +64,25 @@ export function itemBit(kind: number, airline: number): number {
 }
 export const TRAY_MASK = 0xff
 export const BAG_MASK = 0xff00
+export const ALERT_MASK = 0xff0000
+export const EMPTY_BIT = 1 << 24
+/** Filtr rozdělovače, který vybírá podezřelé boxy místo společnosti. */
+export const FILTER_ALERT = 8
+/** Podezřelý box: čeká na dodatečnou kontrolu, nebo ho otevírá obsluha rentgenu na místě. */
+export const Alert = { NONE: 0, WAITS: 1, OPENED: 2 } as const
 
 const PERSON_KEYS = [
   'stage', 'state', 'tile', 'to', 'prog', 'dur', 'station', 'slot', 'timer', 'chain',
   'flight', 'boxes', 'box0', 'box1', 'box2', 'problem', 'look', 'trays',
   'airline', 'bag',
   'wait', 'want', 'wantAt', 'side', 'ghost', 'goal', 'via',
+  'born', 'shops', 'lastShop', 'beep', 'late',
 ] as const
-const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 'flight', 'shape'] as const
+const BOX_KEYS = ['owner', 'loc', 'ref', 'screened', 'last', 'kind', 'airline', 'flight', 'shape', 'alert'] as const
 export const CELL_KEYS = [
   'obj', 'tile', 'dir', 'from', 'item', 'prog', 'slow', 'split', 'next',
   'in0', 'in1', 'in2', 'out0', 'out1', 'out2',
-  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes', 'bend',
+  'out', 'group', 'lockOwner', 'lockSrc', 'rr', 'reach', 'takes', 'bend', 'dur',
 ] as const
 
 export type PersonKey = (typeof PERSON_KEYS)[number]
@@ -105,9 +119,13 @@ export interface GameObject {
   rot: number
   /** Lidé přistupují z levé strany směru místo pravé. */
   flip: boolean
+  /** Kolik vylepšení má. */
+  level: number
+  /** Tržba obchodu celkem (Kč). */
+  earned: number
   /** Společnost přepážky, gatu a nakládky, jinak -1. */
   airline: number
-  /** Rozdělovač: společnost, kterou posílá do větve `filterOut` (0 rovně, 1 vpravo, 2 vlevo). -1 = bez filtru. */
+  /** Rozdělovač: společnost (nebo `FILTER_ALERT`), kterou posílá do větve `filterOut` (0 rovně, 1 vpravo, 2 vlevo). -1 = bez filtru. */
   filter: number
   filterOut: number
   /** Pole po řadách ve směru pásu, první řadou vede pás. */
@@ -161,6 +179,12 @@ export interface Flight {
   bagShare: number
   boxesMin: number
   boxesMax: number
+  alarm: number
+  unload: number
+  shoppers: number
+  spend: number
+  /** Kolik nastoupilo spokojených, tedy těch, kdo byli u gatu včas. */
+  happy: number
   total: number
   spawned: number
   boarded: number
@@ -177,6 +201,8 @@ export interface Departure {
   airline: number
   flight: number
   reward: number
+  /** Kolik procent lidí odletělo spokojených. */
+  happy: number
 }
 
 export class World {
@@ -198,11 +224,17 @@ export class World {
   reputation = 0
   /** Odměny za lety od začátku herního dne. */
   incomeToday = 0
+  /** Z toho tržby obchodů. */
+  salesToday = 0
+  /** Spokojenost posledních letů v procentech, -1 = ještě nic neodletělo. */
+  mood = -1
   /** Spojky, rozdělovače a křížení. */
   sortingUnlocked: boolean
   /** Odlety od posledního vyzvednutí, pro hlášení hráči. Neukládají se. */
   departures: Departure[] = []
   tick = 0
+  /** Staví se víc objektů naráz, viz `rebuild`. */
+  building = false
   /** Zvýší se s každou změnou mapy, zneplatní flow fieldy. */
   version = 1
 

@@ -5,7 +5,7 @@ import '@fontsource/ibm-plex-mono/500.css'
 import './ui/style.css'
 import { firstContract, makeContract } from './data/contracts.ts'
 import { gameData, type GameData } from './data/game.ts'
-import { basicLine, branchedLine, sharedLine, stressLines } from './data/layouts.ts'
+import { basicLine, branchedLine, securedLine, sharedLine, stressLines, trayLoop } from './data/layouts.ts'
 import { View } from './render/view.ts'
 import { Builder } from './ui/build.ts'
 import { Debug, type Scene } from './ui/debug.ts'
@@ -98,7 +98,8 @@ const builder = new Builder(view, {
   reject: (e) => panels.say(errorText(e)),
   toggleOverlay,
   toggleContracts: () => { panels.toggleTab('contracts'); refresh() },
-  locked: () => panels.say(errorText('locked')),
+  locked: (e) => panels.say(errorText(e)),
+  upgrade: () => command({ type: 'upgrade', id: builder.selected }),
   togglePause: () => setSpeed(speed === 0 ? resume : 0),
 })
 
@@ -114,6 +115,7 @@ const panels = new Panels({
   toggleOverlay,
   addTrays: (count) => command({ type: 'trays', count }),
   assign: (airline) => command({ type: 'assign', id: builder.selected, airline }),
+  upgrade: () => command({ type: 'upgrade', id: builder.selected }),
   clearLane: () => command({ type: 'lane', id: builder.selected, tiles: [] }),
   filter: (airline, out) => command({ type: 'filter', id: builder.selected, airline, out }),
   accept: (id) => command({ type: 'accept', id }),
@@ -129,10 +131,10 @@ const panels = new Panels({
 function refresh(): void {
   if (!info) return
   const o = builder.objects.get(builder.selected) ?? null
-  panels.update(info, o, o ? data.objects[o.kind].slots : 0, objects, data)
+  panels.update(info, o, objects, data)
   // Hlášení odletu se ukáže jen jednou, i když se panely obnoví víckrát.
   info.departures = []
-  builder.setFunds(info.money, info.sandbox, info.sortingUnlocked)
+  builder.setFunds(info.money, info.sandbox, info.sortingUnlocked, info.reputation)
   panels.updateGuide(objects, info.sandbox ? 1 : info.departed)
   panels.updateLoad(info, objects, data)
   view.setStatus(info.status, overlay)
@@ -142,9 +144,10 @@ function refresh(): void {
 /** Ladicí scéna, nebo s `null` nová skutečná hra. */
 function start(from: GameData, what: Scene | null): void {
   const d = structuredClone(from)
-  let layout = what === 'line' ? basicLine : what === 'branched' ? branchedLine : what === 'shared' ? sharedLine : []
+  let layout = what === 'line' ? basicLine : what === 'branched' ? branchedLine : what === 'shared' ? sharedLine : what === 'secured' ? securedLine : what === 'loop' ? [...basicLine, ...trayLoop] : []
   let contracts = [firstContract]
   if (what === 'shared') contracts = [firstContract, makeContract('regional', 1, { bagShare: 60 })]
+  if (what === 'secured') contracts = [makeContract('business', 0, { alarm: 25, bagShare: 50 })]
   if (what === 'stress') {
     d.map = { width: 40, height: 32 * 14, wallX: 20 }
     layout = stressLines(32)
@@ -157,7 +160,7 @@ function start(from: GameData, what: Scene | null): void {
   })
 }
 
-const SCENES: Scene[] = ['empty', 'line', 'branched', 'shared', 'stress']
+const SCENES: Scene[] = ['empty', 'line', 'branched', 'shared', 'secured', 'loop', 'stress']
 const wanted = debugAllowed ? SCENES.find((s) => s === params.get('scene')) : undefined
 if (wanted) start(gameData, wanted)
 else send({ type: 'resume' })

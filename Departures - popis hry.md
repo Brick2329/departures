@@ -32,8 +32,8 @@ Letiště je čtvercová mřížka zobrazená izometricky. Hráč objekty umisť
 2. Odbaví se na přepážce s logem své letecké společnosti a odloží tam odbavovaný kufr na pás.
 3. Vystojí frontu na bezpečnostní kontrolu.
 4. V odkládací zóně vezme 1–3 boxy, vyloží věci a zavazadlo a pošle je na pás k rentgenu.
-5. Sám projde magnetickým rámem. Při pípnutí následuje ruční prohlídka.
-6. Na konci pásu čeká na všechny své věci. Podezřelé zavazadlo odbočí na dodatečnou kontrolu.
+5. Sám projde magnetickým rámem. Při pípnutí následuje ruční prohlídka. Bez jejího stanoviště ho prověří obsluha přímo v rámu a rám zatím stojí.
+6. Na konci pásu čeká na všechny své věci. Podezřelé zavazadlo odbočí na dodatečnou kontrolu. Bez ní ho otevře obsluha rentgenu na místě a rentgen zatím stojí.
 7. Sbalí se a prázdné boxy zůstanou ve výstupní zóně.
 8. Pokud mu zbývá volný čas, může do obchodů.
 9. Dojde ke gatu a čeká na nástup.
@@ -53,7 +53,7 @@ Letadlo odletí, když jsou na palubě všichni cestující i všechny jejich od
 
 - **Spojka** slučuje 2–3 pásy do jednoho, například dvě odkládací zóny k jednomu rentgenu. Vstupy se střídají.
 - **Rozdělovač** dělí 1 pás na 2–3, například z jednoho rentgenu do dvou vyzvedávacích zón. Ve výchozím režimu posílá věci do volné větve a jejich majitel jde za nimi.
-- **Filtr** na rozdělovači třídí podle barvy a loga společnosti nebo podle výsledku kontroly. Ostatní jde druhou větví.
+- **Filtr** na rozdělovači třídí podle barvy a loga společnosti nebo podle výsledku kontroly (podezřelé boxy). Ostatní jde druhou větví. Podezřelý box jede dál sám, majitel počká na všechny.
 - **Křížení** (most nebo tunel) vede jeden pás přes druhý bez propojení.
 - **Podjezd** vede pás pod podlahou, takže přes něj přejdou lidé.
 
@@ -69,23 +69,31 @@ Odbavené kufry jsou skutečná logistika, ne jen animace. Od přepážky jedou 
 | --- | --- | --- | --- | --- |
 | Vstup | přivádí cestující | ne | podle kontraktů | – |
 | Check-in přepážka | odbavení pro společnost nebo let | 1 | 8 s | rychlost, samoobsluha |
-| Odkládací zóna | vyložení věcí do boxů | ne | 10 s | více míst |
-| Pás | dopravuje boxy a zavazadla | ne | 1 pole/s | rychlost |
+| Odkládací zóna | vyložení věcí do boxů | ne | 10 s | přístup z obou stran, až 4 místa |
+| Pás | dopravuje boxy a zavazadla | ne | 1 pole/s | rychlost, vždy pro celý úsek mezi stanicemi |
 | Rentgen | kontroluje věci | 1 | 6 s na kus | rychlost, méně falešných poplachů |
-| Magnetický rám | kontroluje osoby, každý se v něm zastaví s rozpaženýma rukama | 1 | 3,5 s | méně pípnutí |
+| Magnetický rám | kontroluje osoby, každý se v něm zastaví s rozpaženýma rukama | 1 | 3,5 s | méně pípnutí, kratší průchod |
 | Ruční prohlídka | osoby po pípnutí | 1 | 12 s | rychlost |
 | Dodatečná kontrola | podezřelá zavazadla | 1 | 15 s | rychlost |
-| Vyzvedávací zóna | sbalení věcí | ne | 8 s | více míst |
+| Vyzvedávací zóna | sbalení věcí | ne | 8 s | přístup z obou stran, až 4 místa |
 | Vratný bod boxů | zásoba u odkládací zóny | 1 | – | větší kapacita |
 | Gate | čekání a nástup | 1 | – | větší letadla |
 | Obchod | příjem z volného času | 1 | 15 s | vyšší útrata |
-| Spojka / rozdělovač | slučuje, dělí a třídí pásy | ne | rychlost pásu | filtr |
+| Spojka / rozdělovač | slučuje, dělí a třídí pásy | ne | rychlost pásu | rychlost s celým úsekem |
 | Nakládka zavazadel | nakládá odbavené kufry u gatu | 1 | 3 s na kus | rychlost |
 | Tunel pro zavazadla | kontroluje odbavené kufry ve stěně | ne | 4 s na kus | rychlost |
+| Vratný tunel | vede prázdné boxy stěnou zpátky | ne | rychlost pásu | rychlost |
 
 ### Boxy
 
-Boxů je omezený počet, na začátku 20, další se kupují. Nosič boxů je převáží po 5 z výstupní zóny k odkládací. Když boxy dojdou, odkládání stojí. Když se hromadí na výstupu, zablokují pás. Pozdější vylepšení je automatický vratný dopravník, který si hráč musí prostorově vyřešit.
+Boxů je omezený počet, na začátku 20, další se kupují. Nosič boxů je převáží po 5 z výstupní zóny k odkládací. Když boxy dojdou, odkládání stojí. Když se hromadí na výstupu, zablokují pás. Místo nosiče může boxy vracet pás: vede od konce vyzvedávací zóny přes vratný tunel ve stěně až k vratnému bodu. Prostor pro něj si hráč musí vyřešit sám.
+
+### Vylepšení
+
+- Kupují se u vybraného objektu, jedno po druhém, nejvýš dvě. U pásu platí pro celý souvislý úsek a cena je za pole.
+- Bourání vrátí i cenu vylepšení.
+- Samoobslužná přepážka nepotřebuje zaměstnance.
+- Větší letadlo platí od dalšího letu a odveze až o polovinu víc lidí.
 
 ### Zaměstnanci
 
@@ -105,13 +113,14 @@ Hráč si vybírá z nabídky kontraktů. Každý kontrakt patří smyšlené le
 ### Peníze a reputace
 
 - **Peníze** plynou za každý odletěný let a z obchodů. Platí se jimi stavby, boxy, parcely, vylepšení a mzdy.
-- **Reputace** roste s odlety a spokojenými cestujícími. Odemyká větší kontrakty a nové objekty.
+- **Reputace** roste s odlety a spokojenými cestujícími. Každý, kdo odletí, přidá půl bodu, spokojený celý. Odemyká větší kontrakty a nové objekty.
+- **Spokojený** je ten, kdo došel ke gatu, než mu vypršel volný čas.
 - Samostatné body hra nemá.
 - Více přijatých kontraktů znamená více cestujících. Více gatů umožní plnit více letů najednou.
 
 ### Komerční zóna
 
-Každý cestující má při vstupu rozpočet volného času (výchozí 180 s). Co mu zbude po kontrole, může strávit v obchodech cestou ke gatu. Překročení nic netrestá, jen nenakupuje a je méně spokojený. Obchody zabírají místo, stojí mzdu a prodlužují cestu, takže jejich umístění je součást optimalizace. Cestující se vrátí ke gatu dřív, než mu volný čas vyprší.
+Každý cestující má při vstupu rozpočet volného času (výchozí 180 s). Co mu zbude po kontrole, může strávit v obchodech cestou ke gatu. Překročení nic netrestá, jen nenakupuje a je méně spokojený. Obchody zabírají místo, stojí mzdu a prodlužují cestu, takže jejich umístění je součást optimalizace. Cestující se vrátí ke gatu dřív, než mu volný čas vyprší. Navštíví nejvýš dva různé obchody, útrata a chuť nakupovat záleží na typu kontraktu.
 
 ### Ochrana před slepou uličkou
 
@@ -193,9 +202,9 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 
 | Objekt | Pole |
 | --- | --- |
-| Pás, spojka, rozdělovač, křížení, podjezd, vstup, vratný bod, nakládka | 1×1 |
-| Odkládací a vyzvedávací zóna, tunel, rám s pracovníkem | 1×2 |
-| Přepážka s váhou, obchod | 2×2 |
+| Pás, spojka, rozdělovač, křížení, podjezd, vstup, vratný bod, nakládka, ruční prohlídka | 1×1 |
+| Odkládací a vyzvedávací zóna, tunel, vratný tunel, rám s pracovníkem | 1×2 |
+| Přepážka s váhou, obchod, dodatečná kontrola | 2×2 |
 | Rentgen s pracovištěm obsluhy | 2×3 |
 | Gate | 3×4 |
 
@@ -206,6 +215,7 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 - Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod, tunel a podjezd.
 - První kontrakt: regionální lety Vltavia Air.
 - Spojky, rozdělovače a filtr se odemknou s druhou společností.
+- Reputace odemkne obchod (12), ruční prohlídku (24), dodatečnou kontrolu (36) a vratný tunel (96).
 
 ### Fronty a příchody
 

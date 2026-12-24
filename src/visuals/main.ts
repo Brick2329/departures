@@ -157,8 +157,9 @@ const NOTES: Partial<Record<Kind, string>> = {
   xray: 'Při skenování svítí zelené světlo zevnitř, obsluha sedí u obrazovky. Zabírá 3×2 pole', frame: 'Vedle stojí pracovník s ručním detektorem. Zabírá 1×2 pole. Cestující v něm chvíli stojí s rozpaženýma rukama', reclaim: 'Válečky a šipka nahoru, prázdné boxy se vrší na konci',
   returns: 'Výška sloupce ukazuje zásobu', gate: 'Čekárna s 20 sedačkami. Pult a dveře jsou u vnější stěny, tubus vede k letadlu. Volný gate je prázdný', merger: 'Šipky se sbíhají', splitter: 'Šipky se rozbíhají, cedule ukazuje filtr',
   crossing: 'Dva pásy pod společnou stříškou', tunnel: 'Tmavší a nižší než rentgen, se znakem kufru', loader: 'Nákladový otvor vedle gatu, venku čeká vozík', underpass: 'Pás vede pod podlahou, lidé přejdou po krytu',
+  shop: 'Regály vzadu, pult vpředu. Zboží má tlumené barvy. Zabírá 2×2 pole', check: 'Kontrolka na oblouku svítí žlutě, když pracovník prověřuje podezřelý box. Zabírá 2×2 pole', search: 'Rohož se zástěnou, cestující stojí před pracovníkem', chute: 'Nižší než tunel kufrů, vede prázdné boxy zpátky',
 }
-const ORDER: Kind[] = ['entrance', 'counter', 'deposit', 'returns', 'xray', 'reclaim', 'frame', 'gate', 'tunnel', 'loader', 'belt', 'underpass', 'merger', 'splitter', 'crossing']
+const ORDER: Kind[] = ['entrance', 'counter', 'deposit', 'returns', 'xray', 'reclaim', 'frame', 'gate', 'tunnel', 'loader', 'belt', 'underpass', 'merger', 'splitter', 'crossing', 'shop', 'check', 'search', 'chute']
 
 /** Objekt vycentrovaný na bod, s kusem stěny u průchodů. */
 function place(g: G, kind: Kind, rot: number, options: Options): void {
@@ -170,8 +171,8 @@ function place(g: G, kind: Kind, rot: number, options: Options): void {
   g.translate(-cx, -cy)
   tiles(g, l, w)
   const list = [...objectModel(kind, 0, 0, rot, false, options).prims]
-  if (def.zone === 'wall' && rot === 0) {
-    const x = Math.floor(def.length / 2)
+  if (def.zone === 'wall' && rot % 2 === 0) {
+    const x = rot === 2 ? 0 : Math.floor(def.length / 2)
     list.push(...wallModel(x, -1).prims, ...wallModel(x, def.width).prims)
   }
   if (kind === 'gate' && options.airline) {
@@ -193,21 +194,23 @@ function sitter(x: number, y: number, look: Look, a: Airline, dir: number, sit: 
 ORDER.forEach((kind, i) => {
   const options = (): Options => ({ airline, move: time, trays: kind === 'reclaim' ? 6 : 14, filter: kind === 'splitter' ? airline : null, filterOut: 1, number: 1, active: time % 9 < 6, work: time % 9 < 6 ? workPhase(time) : undefined })
   const fixed = gameData.objects[kind].zone === 'wall' || gameData.objects[kind].fixed
+  const square = ['counter', 'shop', 'check'].includes(kind)
   const big = kind === 'gate' ? [1.15, 360] : [2, 230]
   byId('objects').append(card(`B${i + 1}`, `${NAMES[kind]}. ${NOTES[kind] ?? 'Šipky jedou ve směru pohybu'}`,
-    new Board(458, big[1], 1, (g) => at(g, 229, big[1] / 2 + 14, (c) => { c.scale(big[0], big[0]); place(c, kind, 0, options()) }), true),
-    ...(fixed ? [] : [new Board(458, kind === 'counter' ? 240 : 120, 1, (g) => {
+    new Board(458, big[1], 1, (g) => at(g, 229, big[1] / 2 + 14, (c) => { c.scale(big[0], big[0]); place(c, kind, kind === 'chute' ? 2 : 0, options()) }), true),
+    ...(fixed ? [] : [new Board(458, square ? 240 : 120, 1, (g) => {
       for (let rot = 0; rot < 4; rot++) {
-        const [x, y] = kind === 'counter' ? [140 + (rot % 2) * 180, 72 + Math.floor(rot / 2) * 112] : [58 + rot * 114, 66]
+        const [x, y] = square ? [140 + (rot % 2) * 180, 72 + Math.floor(rot / 2) * 112] : [58 + rot * 114, 66]
         at(g, x, y, (c) => place(c, kind, rot, options()))
       }
     }, true)])))
 })
-byId('branded').append(new Board(1160, 400, 1, (g) => {
+byId('branded').append(new Board(960, 560, 1, (g) => {
   airlines.forEach((a, i) => {
-    at(g, 96 + i * 287, 110, (c) => place(c, 'gate', 0, { airline: a, number: i + 1 }))
-    at(g, 76 + i * 287, 330, (c) => place(c, 'counter', 0, { airline: a }))
-    at(g, 190 + i * 287, 330, (c) => place(c, 'loader', 0, { airline: a }))
+    const [x, y] = [(i % 2) * 480, Math.floor(i / 2) * 280]
+    at(g, x + 260, y + 90, (c) => place(c, 'gate', 0, { airline: a, number: i + 1 }))
+    at(g, x + 70, y + 120, (c) => place(c, 'counter', 0, { airline: a }))
+    at(g, x + 150, y + 220, (c) => place(c, 'loader', 0, { airline: a }))
   })
 }).canvas)
 

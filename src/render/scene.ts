@@ -1,6 +1,6 @@
 import type { GameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
-import { AIRLINE_SHIFT, CARRIES, FACES, HAS_BAG, HAS_LUGGAGE, HEADER, IS_BAG, LOOK_SHIFT, NEEDS_TRAYS, SITS, SPREADS, STRIDE, STUCK, WEIGHS } from '../sim/snapshot.ts'
+import { AIRLINE_SHIFT, CARRIES, FACES, HAS_BAG, HAS_LUGGAGE, HEADER, IS_ALERT, IS_BAG, IS_EMPTY, LOOK_SHIFT, NEEDS_TRAYS, SITS, SPREADS, STRIDE, STUCK, WEIGHS } from '../sim/snapshot.ts'
 import { accessDir, DX, DY } from '../sim/world/geometry.ts'
 import { loadOf } from '../ui/load.ts'
 import { FRAME_MS, type MapObject, type ObjectStatus } from '../worker/protocol.ts'
@@ -40,7 +40,7 @@ interface Body {
 interface Placed { key: number; x: number; y: number; part: Part; body: Body | null }
 
 /** Rovný úsek pásu, po kterém jedou šipky. */
-interface Lane { x: number; y: number; rot: number; length: number; fadeIn: boolean; fadeOut: boolean; bend: number }
+interface Lane { x: number; y: number; rot: number; length: number; fadeIn: boolean; fadeOut: boolean; bend: number; speed: number }
 
 interface Badge { x: number; y: number; frame: Frame }
 
@@ -48,7 +48,7 @@ interface Badge { x: number; y: number; frame: Frame }
 export interface Preview { kind: Kind; x: number; y: number; rot: number; flip: boolean; ok: boolean; bend?: number }
 
 /** Druhy, po kterých jedou stejné šipky. */
-const ARROWED: Kind[] = ['belt', 'counter', 'xray', 'tunnel', 'loader']
+const ARROWED: Kind[] = ['belt', 'counter', 'xray', 'tunnel', 'loader', 'check', 'chute']
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
 
@@ -177,6 +177,7 @@ export class Scene {
     }
     this.lanes.push({
       x: (first % width) + 0.5, y: Math.floor(first / width) + 0.5, rot: o.rot, length: o.kind === 'loader' ? 0.8 : length, bend,
+      speed: (o.kind === 'belt' || o.kind === 'chute') && o.level > 0 ? 1 / (this.data.upgrades[o.kind]?.[o.level - 1]?.time ?? 1) : 1,
       fadeIn: !joins(first, bend !== 0 ? (o.feed + 2) % 4 : (o.rot + 2) % 4, false), fadeOut: o.kind === 'loader' || !joins(last, o.rot, true),
     })
   }
@@ -284,6 +285,14 @@ export class Scene {
     for (const p of this.previews) {
       batch.put(this.sprites.preview(p.kind, p.rot, p.flip, p.bend), (p.x - p.y) * HALF_W, (p.x + p.y) * HALF_H, false, 0.75)
     }
+    for (const b of this.bodies.values()) {
+      // Pípnutí rámu a podezřelý box, který otevírá obsluha rentgenu.
+      if (b.load !== 1 || (b.o.kind !== 'frame' && b.o.kind !== 'xray')) continue
+      const x = b.o.kind === 'xray' ? b.x + HALF_W : b.x
+      const y = b.y + (b.o.kind === 'xray' ? 2 : 1) * HALF_H - (b.o.kind === 'xray' ? 1.35 : 1.85) * RISE
+      const alert = this.sprites.bubble('alert')
+      if (inside(alert, x, y, view)) batch.put(alert, x, y)
+    }
     for (const b of this.badges) if (inside(b.frame, b.x, b.y, view)) batch.put(b.frame, b.x, b.y)
   }
 
@@ -294,8 +303,8 @@ export class Scene {
   }
 
   private drawArrows(batch: Batch, time: number, view: Bounds): void {
-    const shift = (time * this.data.beltSpeed) % ARROW_STEP
     for (const l of this.lanes) {
+      const shift = (time * this.data.beltSpeed * l.speed) % ARROW_STEP
       const frame = this.sprites.arrow(l.rot)
       const [ux, uy] = [DX[l.rot], DY[l.rot]]
       const x0 = (l.x - l.y) * HALF_W
@@ -358,11 +367,12 @@ export class Scene {
       const pose = c.pose[id]
       const look = pose >> LOOK_SHIFT
       const airline = (flags >> AIRLINE_SHIFT) & 7
-      const frame = flags & IS_BAG ? s.suitcase(pose & 3, look, airline) : s.tray(pose & 3, look, (pose & HAS_LUGGAGE) !== 0, airline)
+      const frame = flags & IS_EMPTY ? s.emptyTray(pose & 3) : flags & IS_BAG ? s.suitcase(pose & 3, look, airline) : s.tray(pose & 3, look, (pose & HAS_LUGGAGE) !== 0, airline)
       const x = c.x0[id] + (c.x1[id] - c.x0[id]) * t
       const y = c.y0[id] + (c.y1[id] - c.y0[id]) * t
       if (this.isBelow(x, y)) continue
       this.add(frame, x, y, 0, false, view)
+      if (flags & IS_ALERT) this.add(s.bubble('alert'), x, y, 0.78, false, view, 0.02)
     }
 
     const p = this.people
@@ -459,5 +469,6 @@ function lookOfObject(o: MapObject, number: number, at: Map<number, MapObject>, 
   return {
     kind: o.kind, rot: o.rot, flip: o.flip, airline: o.airline, filter: o.filter, filterOut: o.filterOut, number,
     bend: bendOf(o), ends,
+    level: o.kind === 'counter' ? (o.level >= 2 ? 2 : 0) : o.kind === 'deposit' || o.kind === 'reclaim' || o.kind === 'shop' ? Math.min(1, o.level) : 0,
   }
 }

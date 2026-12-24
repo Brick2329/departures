@@ -1,7 +1,7 @@
 import type { Kind } from './objects.ts'
 
-/** [typ, x, y, otočení, zrcadlit]. Otočení: 0 východ, 1 jih, 2 západ, 3 sever. Gate se jen přidělí společnosti. */
-export type Placement = [Kind, number, number, number?, boolean?]
+/** [typ, x, y, otočení, zrcadlit, filtr a větev rozdělovače]. Otočení: 0 východ, 1 jih, 2 západ, 3 sever. Gate se jen přidělí společnosti. */
+export type Placement = [Kind, number, number, number?, boolean?, [number, number]?]
 
 /** Rovný pás z pole `x0` do `x1` včetně. */
 const run = (x0: number, x1: number, y: number): Placement[] => Array.from({ length: x1 - x0 + 1 }, (_, k) => ['belt', x0 + k, y, 0])
@@ -94,4 +94,27 @@ export const sharedLine: Placement[] = [
   ['gate', 17, 2], ['gate', 17, 8],
   ['returns', 4, 1], ['deposit', 5, 1], ...run(7, 8, 1), ['xray', 9, 0, 0, true], ['reclaim', 12, 1],
   ['frame', 10, 3],
+]
+
+/** Základní linka s dodatečnou kontrolou na odbočce, ruční prohlídkou a obchodem. Rozdělovač posílá podezřelé boxy doleva. */
+export const securedLine: Placement[] = [
+  ...basicLine.filter(([k, x, y]) => k !== 'reclaim' && !(k === 'belt' && x === 12 && y === 4)),
+  ['splitter', 12, 4, 0, false, [8, 2]],
+  ['belt', 13, 4], ['belt', 14, 4],
+  ['belt', 12, 3, 3], ['belt', 12, 2, 0],
+  ['check', 13, 1, 0, true],
+  ['belt', 15, 2, 1], ['belt', 15, 3, 1],
+  ['merger', 15, 4, 1],
+  ['reclaim', 15, 5, 1],
+  ['search', 12, 6, 0],
+  ['shop', 13, 9],
+]
+
+/** Pás, po kterém se prázdné boxy ze základní linky vracejí samy. */
+export const trayLoop: Placement[] = [
+  ['belt', 15, 4, 3], ['belt', 15, 3, 3],
+  ...[15, 14, 13, 12].map((x): Placement => ['belt', x, 2, 2]),
+  ['chute', 10, 2, 2],
+  ...[9, 8, 7, 6, 5].map((x): Placement => ['belt', x, 2, 2]),
+  ['belt', 4, 2, 1], ['belt', 4, 3, 1],
 ]

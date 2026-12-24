@@ -57,7 +57,8 @@ export class Sim {
 
   /** Postaví připravenou linku. Gate se nestaví, jen se přidělí společnosti, která jich má nejméně. */
   build(layout: Placement[]): number[] {
-    return layout.map(([kind, x, y, rot, flip]) => {
+    this.world.building = true
+    const ids = layout.map(([kind, x, y, rot, flip, filter]) => {
       if (kind === 'gate') {
         const gate = this.world.objects.get(this.world.objectAt[y * this.world.width + x])
         if (gate?.kind !== 'gate') throw new Error(`gate [${x}, ${y}] tu nestojí`)
@@ -66,8 +67,13 @@ export class Sim {
       }
       const r = execute(this.world, { type: 'place', kind, x, y, rot, flip }, true)
       if (!r.ok) throw new Error(`${kind} [${x}, ${y}]: ${r.error}`)
+      const o = this.world.objects.get(r.id)!
+      if (filter) [o.filter, o.filterOut] = filter
       return r.id
     })
+    this.world.building = false
+    rebuild(this.world)
+    return ids
   }
 
   step(ticks = 1): void {
@@ -124,7 +130,7 @@ export class Sim {
     let h = 0x811c9dc5
     const mix = (v: number) => { h = Math.imul(h ^ v, 0x01000193) >>> 0 }
     mix(w.tick)
-    for (const v of [w.rng.state, w.traysTotal, w.traysLoose, w.wagesDue, w.wagesPaid, w.money, w.reputation, w.parcels, w.width]) mix(v)
+    for (const v of [w.rng.state, w.traysTotal, w.traysLoose, w.wagesDue, w.wagesPaid, w.money, w.reputation, w.mood, w.parcels, w.width]) mix(v)
     for (const pool of [w.people, w.boxes]) {
       for (const key of ['alive', ...pool.keys] as const) {
         const a = (pool.f as Record<string, Int32Array>)[key]
@@ -132,12 +138,12 @@ export class Sim {
       }
     }
     for (let i = 0; i < w.cellCount; i++) { mix(w.cells.item[i]); mix(w.cells.prog[i]) }
-    for (const f of w.flights.values()) for (const v of [f.id, f.boarded, f.bags, f.loaded, f.gate]) mix(v)
+    for (const f of w.flights.values()) for (const v of [f.id, f.boarded, f.bags, f.loaded, f.gate, f.happy]) mix(v)
     for (const c of [...w.contracts, ...w.offers]) for (const v of [c.id, c.airline, c.reward, c.lastFlight]) mix(v)
     for (const o of w.objects.values()) {
       const h = o.porter
       const porter = h ? [h.tile, h.to, h.prog, h.dur, h.state, h.target, h.load, h.timer, h.detour, ...h.path] : []
-      for (const v of [o.id, o.airline, o.filter, o.filterOut, o.inbound, o.timer, o.flight, o.trays, ...porter, ...o.slots, ...o.queue, ...o.pending, ...o.lane]) mix(v)
+      for (const v of [o.id, o.level, o.earned, o.airline, o.filter, o.filterOut, o.inbound, o.timer, o.flight, o.trays, ...porter, ...o.slots, ...o.queue, ...o.pending, ...o.lane]) mix(v)
     }
     return h
   }

@@ -2,6 +2,7 @@
 export type Kind =
   | 'entrance' | 'counter' | 'deposit' | 'belt' | 'xray' | 'frame'
   | 'reclaim' | 'gate' | 'merger' | 'splitter' | 'crossing' | 'returns' | 'tunnel' | 'loader' | 'underpass'
+  | 'shop' | 'check' | 'search' | 'chute'
 
 export interface ObjectDef {
   /** Délka ve směru objektu (u pásových objektů ve směru pásu). */
@@ -24,6 +25,8 @@ export interface ObjectDef {
   price: number
   /** Odemkne se, až hráč přijme kontrakt druhé společnosti. */
   locked?: boolean
+  /** Odemkne se s touhle reputací. */
+  reputation?: number
   /** Stojí na kraji letiště od začátku a posouvá se s ním. Hráč ho nestaví ani nebourá. */
   fixed?: boolean
 }
@@ -54,4 +57,12 @@ export const objects: Record<Kind, ObjectDef> = {
   loader: { length: 1, width: 1, zone: 'secure', seconds: 3, slots: 0, queue: 0, staff: 1, wage: 800, price: 0, fixed: true },
   // Pás vede pod podlahou, lidé přes něj přejdou.
   underpass: { length: 1, width: 1, zone: 'any', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 250 },
+  // Prodává těm, komu po kontrole zbyl volný čas.
+  shop: { length: 2, width: 2, zone: 'secure', seconds: 15, slots: 2, queue: 4, staff: 1, wage: 900, price: 2500, reputation: 12 },
+  // Dodatečná kontrola: věci projíždějí po pásu, podezřelá se zastaví u pracovníka ve druhé řadě.
+  check: { length: 2, width: 2, zone: 'secure', seconds: 15, slots: 0, queue: 0, staff: 1, wage: 900, price: 2500, reputation: 36 },
+  // Ruční prohlídka toho, na koho rám pípl.
+  search: { length: 1, width: 1, zone: 'secure', seconds: 12, slots: 1, queue: 4, staff: 1, wage: 800, price: 1800, reputation: 24 },
+  // Průchod ve stěně pro prázdné boxy, vede zpátky do veřejné části. První pole je za stěnou, druhé v ní.
+  chute: { length: 2, width: 1, zone: 'wall', seconds: 0, slots: 0, queue: 0, staff: 0, wage: 0, price: 2500, reputation: 96 },
 }

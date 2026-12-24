@@ -1,5 +1,6 @@
 import { makeFields } from '../pool.ts'
-import { BAG_MASK, CELL_KEYS, Item, itemBit, Loc, TRAY_MASK, type GameObject, type World } from '../state.ts'
+import { onLine, serviceTicks, upgradeOf } from '../world/level.ts'
+import { ALERT_MASK, BAG_MASK, CELL_KEYS, EMPTY_BIT, FILTER_ALERT, Item, itemBit, Loc, toTicks, TRAY_MASK, type GameObject, type World } from '../state.ts'
 import { accessDir, direction, distance, step } from '../world/geometry.ts'
 
 /** Místo vstupní buňky: věci vyložené přímo ve stanici. */
@@ -7,10 +8,11 @@ export const LOCAL = -2
 
 export function cellsOf(o: GameObject): number {
   switch (o.kind) {
-    case 'belt': case 'merger': case 'splitter': case 'underpass': return 1
+    case 'belt': case 'merger': case 'splitter': case 'underpass': case 'returns': return 1
     case 'crossing': return 2 // vodorovný a svislý pruh
-    case 'xray': case 'deposit': case 'reclaim': case 'tunnel': case 'loader': return o.length
+    case 'xray': case 'deposit': case 'tunnel': case 'loader': case 'check': case 'chute': return o.length
     case 'counter': return o.length + 1 // poslední je váha vedle pásu
+    case 'reclaim': return o.length + 1 // z poslední odjíždějí prázdné boxy
     default: return 0
   }
 }
@@ -20,18 +22,27 @@ function exitCell(o: GameObject): number {
   return o.cell + (o.kind === 'counter' ? o.length : cellsOf(o)) - 1
 }
 
+/** Buňka, na které věci končí nebo se tu berou z pásu. */
+export function endCell(o: GameObject): number {
+  return o.cell + (o.kind === 'returns' ? 1 : o.length) - 1
+}
+
 /** Které věci objekt vůbec přijme. Nakládka bere jen kufry společnosti svého gatu. */
 function takes(o: GameObject): number {
   switch (o.kind) {
     case 'xray': case 'reclaim': return TRAY_MASK
+    case 'check': return TRAY_MASK | ALERT_MASK
+    case 'returns': case 'chute': return EMPTY_BIT
     case 'tunnel': return BAG_MASK
     case 'loader': return o.airline >= 0 ? itemBit(Item.BAG, o.airline) : 0
-    default: return TRAY_MASK | BAG_MASK
+    default: return TRAY_MASK | BAG_MASK | ALERT_MASK | EMPTY_BIT
   }
 }
 
 export function bitOf(w: World, box: number): number {
-  return itemBit(w.boxes.f.kind[box], w.boxes.f.airline[box])
+  const b = w.boxes.f
+  if (b.kind[box] === Item.EMPTY) return EMPTY_BIT
+  return itemBit(b.alert[box] === 1 ? Item.ALERT : b.kind[box], b.airline[box])
 }
 
 /** Odkud do pásu vjíždějí věci (směr jízdy), -1 = nic do něj nevede. */
@@ -61,6 +72,7 @@ export function rebuildCells(w: World): void {
     c[k].fill(-1)
   }
 
+  const beltTicks = toTicks(1 / w.data.beltSpeed)
   let base = 0
   for (const o of w.objects.values()) {
     const n = cellsOf(o)
@@ -69,13 +81,18 @@ export function rebuildCells(w: World): void {
       const i = base + k
       c.obj[i] = o.id
       const scale = o.kind === 'counter' && k === o.length
-      c.tile[i] = o.kind === 'crossing' ? o.tiles[0] : scale ? o.tiles[o.tiles.length - 1] : o.tiles[k]
+      const spare = o.kind === 'reclaim' && k === o.length
+      c.tile[i] = o.kind === 'crossing' ? o.tiles[0] : scale ? o.tiles[o.tiles.length - 1] : o.tiles[spare ? k - 1 : k]
       c.dir[i] = o.kind === 'crossing' ? -1 : scale ? (accessDir(o.rot, o.flip) + 2) % 4 : o.rot
-      c.slow[i] = o.kind === 'xray' && k === 1 ? 1 : o.kind === 'tunnel' && k === n - 1 ? 2 : o.kind === 'loader' && k === n - 1 ? 3 : 0
-      c.takes[i] = takes(o)
+      c.slow[i] = o.kind === 'xray' && k === 1 ? 1 : o.kind === 'tunnel' && k === n - 1 ? 2 : o.kind === 'loader' && k === n - 1 ? 3 : o.kind === 'check' && k === n - 1 ? 4 : 0
+      // Pás jede podle svého vylepšení, u stanic zrychlí jen práce, ne příjezd.
+      c.dur[i] = c.slow[i] ? serviceTicks(w, o) : !onLine(o) ? beltTicks : Math.max(1, Math.round(beltTicks * (upgradeOf(w, o)?.time ?? 1)))
+      // Podezřelý box vzniká uvnitř rentgenu a smí z něj jen ven.
+      c.takes[i] = spare ? EMPTY_BIT : o.kind === 'xray' && k > 1 ? TRAY_MASK | ALERT_MASK : takes(o)
       c.split[i] = o.kind === 'splitter' ? 1 : 0
-      if (o.cell < 0) continue
       const j = o.cell + k
+      // Počet buněk objektu se mohl s novou verzí hry změnit.
+      if (o.cell < 0 || j >= oldCount || old.obj[j] !== o.id) continue
       remap[j] = i
       for (const key of ['item', 'prog', 'from', 'out', 'group', 'lockOwner', 'lockSrc', 'rr'] as const) c[key][i] = old[key][j]
       if (o.kind === 'crossing' && old.item[j] >= 0) c.dir[i] = old.dir[j]
@@ -132,7 +149,7 @@ function link(w: World): void {
     if (!o || o.cell < 0) return
     const against = dir === (o.rot + 2) % 4
     if (o.kind === 'belt') {
-      if (against) return
+      if (against || (c.takes[src] === EMPTY_BIT && wanting.has(o.cell))) return
       const list = wanting.get(o.cell) ?? []
       list.push({ src, dir, slot })
       wanting.set(o.cell, list)
@@ -146,6 +163,11 @@ function link(w: World): void {
       c.dir[lane] = dir
       connect(src, lane, slot)
       if (fresh) propose(lane, dir, 0)
+    } else if (o.kind === 'returns') {
+      // Prázdné boxy přijme z kterékoli strany, ale jen z jedné.
+      if (c.in0[o.cell] !== -1) return
+      c.dir[o.cell] = dir
+      connect(src, o.cell, slot)
     } else if (dir === o.rot && tile === o.tiles[0]) {
       connect(src, o.cell, slot)
     }
@@ -158,17 +180,19 @@ function link(w: World): void {
       for (let k = 0; k < 2; k++) if (c.item[o.cell + k] >= 0) propose(o.cell + k, c.dir[o.cell + k], 0)
       continue
     }
-    const last = exitCell(o)
+    const last = o.kind === 'reclaim' ? endCell(o) : exitCell(o)
     for (let i = o.cell; i < last; i++) connect(i, i + 1, 0)
     if (o.kind === 'deposit' || o.kind === 'loader') addInput(w, last, LOCAL)
     if (o.kind === 'counter') { connect(last + 1, last, 0); addInput(w, last + 1, LOCAL) }
-    if (o.kind === 'reclaim' || o.kind === 'loader') continue
+    if (o.kind === 'reclaim' || o.kind === 'loader' || o.kind === 'returns') continue
     propose(last, o.rot, 0)
     if (o.kind === 'splitter') {
       propose(last, (o.rot + 1) % 4, 1)
       propose(last, (o.rot + 3) % 4, 2)
     }
   }
+  // Prázdné boxy až nakonec, aby cizímu pásu nevzaly jeho přívod.
+  for (const o of w.ofKind('reclaim')) if (o.cell >= 0) propose(endCell(o) + 1, o.rot, 0)
   for (const [cell, list] of wanting) {
     const best = list.find((p) => p.dir === c.dir[cell]) ?? list[0]
     connect(best.src, cell, best.slot)
@@ -191,8 +215,9 @@ function order(w: World): void {
   }
   const push = (i: number) => { if (!seen[i]) { seen[i] = 1; out.push(i) } }
 
-  for (const o of w.ofKind('reclaim')) if (o.usable) push(o.cell + cellsOf(o) - 1)
-  for (const o of w.ofKind('loader')) push(o.cell + cellsOf(o) - 1)
+  for (const o of w.ofKind('reclaim')) if (o.usable) push(endCell(o))
+  for (const o of w.ofKind('loader')) push(endCell(o))
+  for (const o of w.ofKind('returns')) push(o.cell)
   spread(0)
   // Zbytek: slepé konce, pak případné kruhy.
   let mark = out.length
@@ -222,13 +247,16 @@ function markReach(w: World): void {
   c.reach.fill(0)
   const stack: number[] = []
   const add = (cell: number, bits: number) => {
+    // Za dodatečnou kontrolou je z podezřelého boxu zase obyčejný.
+    if (c.slow[cell] === 4) bits |= (bits & TRAY_MASK) << 16
     const fresh = bits & ~c.reach[cell]
     if (fresh === 0) return
     c.reach[cell] |= fresh
     stack.push(cell)
   }
-  for (const o of w.ofKind('reclaim')) if (o.usable) add(o.cell + cellsOf(o) - 1, TRAY_MASK)
-  for (const o of w.ofKind('loader')) if (o.usable) add(o.cell + cellsOf(o) - 1, c.takes[o.cell])
+  for (const o of w.ofKind('reclaim')) if (o.usable) add(endCell(o), TRAY_MASK)
+  for (const o of w.ofKind('returns')) if (o.usable) add(o.cell, EMPTY_BIT)
+  for (const o of w.ofKind('loader')) if (o.usable) add(endCell(o), c.takes[o.cell])
   while (stack.length > 0) {
     const cell = stack.pop()!
     const bits = c.reach[cell] & c.takes[cell]
@@ -243,7 +271,7 @@ export function branchMask(w: World, splitter: number, out: number): number {
   const c = w.cells
   const o = w.objects.get(c.obj[splitter])!
   if (o.filter < 0) return -1
-  const own = itemBit(Item.TRAY, o.filter) | itemBit(Item.BAG, o.filter)
+  const own = o.filter === FILTER_ALERT ? ALERT_MASK : itemBit(Item.TRAY, o.filter) | itemBit(Item.BAG, o.filter) | itemBit(Item.ALERT, o.filter)
   const chosen = o.filterOut === 0 ? c.out0[splitter] : o.filterOut === 1 ? c.out1[splitter] : c.out2[splitter]
   return out === chosen ? own : ~own
 }
@@ -251,11 +279,22 @@ export function branchMask(w: World, splitter: number, out: number): number {
 /** Box ztratí místo na mapě a počká, až ho `rehomeStrays` vrátí do nejbližší zóny. */
 export function makeStray(w: World, box: number, tile: number): void {
   const b = w.boxes.f
+  if (b.kind[box] === Item.EMPTY) {
+    w.boxes.remove(box)
+    w.traysLoose++
+    return
+  }
   b.loc[box] = Loc.STRAY
+  // Obsluha ho po přestavbě prohlédne stranou.
+  b.alert[box] = 0
   b.ref[box] = tile
   w.strays++
-  // Skupina se roztrhla. Každý kus teď jede sám, aby na zbytek nikdo nečekal.
-  const owner = b.owner[box]
+  ungroup(w, b.owner[box])
+}
+
+/** Skupina se roztrhla. Každý kus teď jede sám, aby na zbytek nikdo nečekal. */
+export function ungroup(w: World, owner: number): void {
+  const b = w.boxes.f
   for (let i = 0; i < w.boxes.hi; i++) if (b.alive[i] && b.owner[i] === owner) b.last[i] = 1
   const c = w.cells
   for (let i = 0; i < w.cellCount; i++) {
@@ -297,6 +336,11 @@ function homeKind(w: World, box: number): 'deposit' | 'reclaim' | 'counter' | 'l
 /** Vrátí věci po bourání do nejbližší stanice, ze které dojedou k cíli. */
 export function rehomeStrays(w: World): void {
   const c = w.cells
+  // Kontrola zmizela nebo k ní nevede pás: podezřelé věci pokračují jako ostatní.
+  for (let i = 0; i < w.cellCount; i++) {
+    const box = c.item[i]
+    if (box >= 0 && w.boxes.f.alert[box] === 1 && !(c.reach[i] & bitOf(w, box))) w.boxes.f.alert[box] = 0
+  }
   for (const kind of ['deposit', 'counter', 'loader'] as const) {
     for (const o of w.ofKind(kind)) {
       const lost = o.pending.filter((box) => !(o.usable && leads(w, o, bitOf(w, box))))

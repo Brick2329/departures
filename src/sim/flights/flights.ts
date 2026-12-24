@@ -1,5 +1,6 @@
 import type { Contract } from '../../data/contracts.ts'
 import { pathLength, pathOut } from '../../data/gate.ts'
+import { serviceTicks, upgradeOf } from '../world/level.ts'
 import { payFlight } from '../economy/economy.ts'
 import { lookOf } from '../people/look.ts'
 import { glide } from '../people/move.ts'
@@ -34,7 +35,9 @@ function announce(w: World, g: GameObject): void {
   c.lastFlight = w.tick
   const f: Flight = {
     id: w.nextFlightId++, contract: c.id, airline: c.airline, reward: c.reward, bagShare: c.bagShare,
-    boxesMin: c.boxesMin, boxesMax: c.boxesMax, total: c.passengers,
+    boxesMin: c.boxesMin, boxesMax: c.boxesMax,
+    alarm: c.alarm, unload: c.unload, shoppers: c.shoppers, spend: c.spend, happy: 0,
+    total: Math.round(c.passengers * (upgradeOf(w, g)?.capacity ?? 1)),
     spawned: 0, boarded: 0, bags: 0, loaded: 0, startTick: w.tick, gate: g.id, open: false,
   }
   w.flights.set(f.id, f)
@@ -65,6 +68,8 @@ function spawn(w: World, f: Flight): boolean {
     p.slot[i] = -1
     p.flight[i] = f.id
     p.look[i] = w.rng.next()
+    p.born[i] = w.tick
+    p.shops[i] = w.rng.int(1, 100) <= f.shoppers ? w.data.shopVisits : 0
     p.boxes[i] = w.rng.int(f.boxesMin, f.boxesMax)
     p.airline[i] = f.airline
     p.bag[i] = -1
@@ -113,7 +118,7 @@ function board(w: World, g: GameObject): void {
       p.state[i] = State.BOARD
       p.prog[i] = 0
       p.dur[i] = Math.max(1, Math.round(pathLength(pathOut(p.slot[i])) * toTicks(1 / w.data.walkSpeed)))
-      g.timer = toTicks(w.data.objects.gate.seconds)
+      g.timer = serviceTicks(w, g)
     }
   }
   if (f.boarded === f.total && f.loaded === f.bags) {
@@ -129,7 +134,9 @@ function board(w: World, g: GameObject): void {
 export function finishBoarding(w: World, i: number): void {
   const p = w.people.f
   const g = w.objects.get(p.station[i])!
-  w.flights.get(p.flight[i])!.boarded++
+  const f = w.flights.get(p.flight[i])!
+  f.boarded++
+  if (!p.late[i]) f.happy++
   leave(w, i)
   w.people.remove(i)
   w.stats.boarded++

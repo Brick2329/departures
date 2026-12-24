@@ -29,6 +29,10 @@ export function audit(sim: Sim): string[] {
   const inbound = new Map<number, number>()
   let boxes = 0
   let trays = w.traysLoose
+  // Prázdné boxy na cestě po pásu.
+  let empties = 0
+  for (let i = 0; i < w.boxes.hi; i++) if (b.alive[i] && b.kind[i] === 3) empties++
+  trays += empties
   for (const o of w.objects.values()) trays += o.trays + (o.porter?.load ?? 0)
   for (let i = 0; i < w.people.hi; i++) {
     if (!p.alive[i]) continue
@@ -74,7 +78,7 @@ export function audit(sim: Sim): string[] {
   let expected = 0
   for (const f of w.flights.values()) expected += f.bags - f.loaded
   check(bags === expected, `nesedí počet kufrů: ${bags} z ${expected}`)
-  check(boxes + bags === w.boxes.count, 'nesedí počet boxů')
+  check(boxes + bags + empties === w.boxes.count, 'nesedí počet boxů')
   check(trays === w.traysTotal, `nesedí zásoba boxů: ${trays} z ${w.traysTotal}`)
   let onBelts = 0
   for (let i = 0; i < w.boxes.hi; i++) if (b.alive[i] && b.loc[i] === Loc.BELT) onBelts++

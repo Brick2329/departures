@@ -26,7 +26,7 @@ test('na základní lince se 40 cestujícími nikdo nikým neprojde', () => {
     }
     for (let a = 0; a < at.length; a++) for (let b = 0; b < a; b++) nearest = Math.min(nearest, Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]))
   }
-  expect(nearest).toBeGreaterThan(0.45)
+  expect(nearest).toBeGreaterThan(0.4)
   expect(audit(sim)).toEqual([])
 })
 

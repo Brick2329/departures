@@ -1,6 +1,10 @@
 import { approach, unclaim } from '../people/move.ts'
 import { advance, headForReclaim, spotOf, zoneWithBox } from '../people/people.ts'
-import { boxOf, Loc, record, Stage, State, toTicks, type GameObject, type World } from '../state.ts'
+import { beltTicks } from '../belts/move.ts'
+import { endCell } from '../belts/cells.ts'
+import { BAG_OWNER } from '../flights/flights.ts'
+import { serviceTicks, slotsOf } from '../world/level.ts'
+import { boxOf, EMPTY_BIT, Item, Loc, record, Stage, State, type GameObject, type World } from '../state.ts'
 
 function complete(w: World, i: number): boolean {
   for (let k = 0; k < w.people.f.boxes[i]; k++) if (w.boxes.f.loc[boxOf(w, i, k)] !== Loc.CARRIED) return false
@@ -24,18 +28,18 @@ function allHere(w: World, i: number, o: GameObject): boolean {
 export function updateReclaims(w: World): void {
   const c = w.cells
   const b = w.boxes.f
-  const beltTicks = toTicks(1 / w.data.beltSpeed)
   for (const o of w.ofKind('reclaim')) {
-    const cell = o.cell + o.tiles.length - 1
+    const cell = endCell(o)
+    if (o.trays > 0 && c.item[cell + 1] < 0 && c.reach[cell + 1] & EMPTY_BIT) sendEmpty(w, o, cell + 1)
     const item = c.item[cell]
     const reserved = o.wantSlot
     o.wantSlot = 0
-    if (!o.usable || item < 0 || c.prog[cell] < beltTicks) continue
+    if (!o.usable || item < 0 || c.prog[cell] < c.dur[cell]) continue
     // Neodvezené prázdné boxy zabírají místo a zastaví pás.
     if (o.trays >= w.data.reclaimLimit) continue
     const owner = b.owner[item]
     if (!o.slots.includes(owner)) {
-      const slots = Math.min(w.data.objects.reclaim.slots, o.slots.length)
+      const slots = Math.min(slotsOf(w, o), o.slots.length)
       let free = -1
       for (let s = 0; s < slots && free < 0; s++) if (o.slots[s] < 0) free = s
       if (free >= 0 && reserved > 0) continue
@@ -49,6 +53,23 @@ export function updateReclaims(w: World): void {
     b.loc[item] = Loc.ZONE
     b.ref[item] = o.id
   }
+}
+
+/** Vede odsud pás k vratnému bodu? Pak prázdné boxy odjedou samy, bez nosiče. */
+function sendEmpty(w: World, o: GameObject, cell: number): void {
+  const c = w.cells
+  const b = w.boxes.f
+  const box = w.boxes.add()
+  b.kind[box] = Item.EMPTY
+  b.owner[box] = BAG_OWNER + box
+  b.last[box] = 1
+  b.screened[box] = 1
+  b.loc[box] = Loc.BELT
+  b.ref[box] = cell
+  c.item[cell] = box
+  c.prog[cell] = Math.floor(beltTicks(w) / 2)
+  c.from[cell] = c.dir[cell]
+  o.trays--
 }
 
 /** Cestující čeká ve vyzvedávací zóně a bere si své věci. */
@@ -70,7 +91,7 @@ export function collect(w: World, i: number): void {
     unclaim(w, i)
     p.wait[i] = 0
     p.state[i] = State.PACK
-    p.timer[i] = toTicks(w.data.objects.reclaim.seconds)
+    p.timer[i] = serviceTicks(w, o)
     return
   }
   const other = zoneWithBox(w, i)
@@ -92,5 +113,5 @@ export function finishPacking(w: World, i: number): void {
   record(o.log, w.tick)
   o.slots[o.slots.indexOf(i)] = -1
   p.station[i] = -1
-  advance(w, i, Stage.GATE)
+  advance(w, i, Stage.SHOP)
 }

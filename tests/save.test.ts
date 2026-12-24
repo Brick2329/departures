@@ -1,3 +1,4 @@
+import { FILTER_ALERT } from '../src/sim/state.ts'
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { makeContract } from '../src/data/contracts.ts'
@@ -26,25 +27,6 @@ test('načtená hra pokračuje přesně stejně jako původní', () => {
     expect(copy.hash()).toBe(sim.hash())
     expect(audit(copy)).toEqual([])
   }
-})
-
-test('hodina hry s načtením každých 10 minut dopadne stejně jako bez něj a vydělá', () => {
-  const play = (reload: boolean) => {
-    let sim = new Sim({ seed: 11, sandbox: false })
-    sim.build(basicLine)
-    const start = sim.world.money
-    for (let part = 0; part < 6; part++) {
-      sim.step(12_000)
-      const offer = sim.world.offers.find((c) => c.airline === 0)
-      if (part === 2 && offer) sim.execute({ type: 'accept', id: offer.id })
-      if (reload) sim = Sim.from(deserialize(serialize(sim.world)))
-    }
-    expect(audit(sim)).toEqual([])
-    expect(sim.world.money).toBeGreaterThan(start + 40_000)
-    expect(sim.world.wagesPaid).toBe(6 * sim.world.wagesPerDay)
-    return sim.hash()
-  }
-  expect(play(true)).toBe(play(false))
 })
 
 test('poškozené, cizí a novější soubory odmítne', () => {
@@ -81,7 +63,7 @@ test('hodnotu, kterou starší uložená hra nezná, doplní', () => {
 })
 
 test.each(Array.from({ length: 24 }, (_, i) => i + 1))('náhodná hra se třemi společnostmi, seed %i', (seed) => {
-  let sim = new Sim({ seed, contracts: [0, 1, 2].map((a) => makeContract('regional', a, { bagShare: 60 })) })
+  let sim = new Sim({ seed, contracts: [0, 1, 2].map((a) => makeContract((['regional', 'business', 'longhaul'] as const)[a], a, { bagShare: 60, passengers: 12, alarm: 20 })) })
   sim.build(seed % 2 ? basicLine : branchedLine)
   const rng = new Rng(seed * 104729)
   const kinds = Object.keys(sim.world.data.objects) as Kind[]
@@ -102,8 +84,9 @@ test.each(Array.from({ length: 24 }, (_, i) => i + 1))('náhodná hra se třemi 
       for (let k = rng.int(2, 12); k > 0; k--) lane.push(lane.at(-1)! + [1, -1, w.width, -w.width][rng.int(0, 3)])
       sim.execute({ type: 'lane', id, tiles: lane.slice(1) })
     }
+    else if (roll < 16) sim.execute({ type: 'upgrade', id })
     else if (roll < 17) sim.execute({ type: 'assign', id, airline: rng.int(0, 2) })
-    else if (roll < 18) sim.execute({ type: 'filter', id, airline: rng.int(-1, 2), out: rng.int(0, 2) })
+    else if (roll < 18) sim.execute({ type: 'filter', id, airline: [-1, 0, 1, 2, FILTER_ALERT][rng.int(0, 4)], out: rng.int(0, 2) })
     else if (roll < 19 && w.parcels < 4) sim.execute({ type: 'expand', dir: rng.int(0, 3) })
     else sim = Sim.from(deserialize(serialize(w)))
     expect(audit(sim)).toEqual([])

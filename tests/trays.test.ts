@@ -108,7 +108,7 @@ test('mzdy se platí na konci dne za všechny zaměstnance', () => {
 })
 
 test('vytížení ukáže rentgen jako úzké hrdlo a zablokovanou stanici před ním', () => {
-  const sim = new Sim({ contracts: [makeContract('regional', 0, { passengers: 80 })] })
+  const sim = new Sim({ data: withData((d) => { d.beepShare = 0 }), contracts: [makeContract('regional', 0, { passengers: 80, alarm: 0 })] })
   const ids = sim.build(basicLine)
   sim.step(6000)
   const load = (kind: string) => sim.world.objects.get(ids[basicLine.findIndex(([k]) => k === kind)])!

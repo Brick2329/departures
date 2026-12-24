@@ -1,5 +1,6 @@
 import { PorterState, State, TICKS_PER_SECOND, toTicks, type GameObject, type Porter, type World } from '../state.ts'
 import { staffFieldOf, staffPath } from '../world/flow.ts'
+import { rackSize } from '../world/level.ts'
 import { distance } from '../world/geometry.ts'
 
 /** Vratné body, ze kterých odkládací zóna bere boxy. Nejbližší první. */
@@ -61,7 +62,7 @@ function restock(w: World): void {
   while (w.traysLoose > 0) {
     let best: GameObject | null = null
     for (const r of w.ofKind('returns')) {
-      if (r.usable && r.trays < w.data.returnCapacity && (!best || r.trays < best.trays)) best = r
+      if (r.usable && r.trays < rackSize(w, r) && (!best || r.trays < best.trays)) best = r
     }
     if (!best) return
     best.trays++
@@ -72,6 +73,13 @@ function restock(w: World): void {
 export function updateTrays(w: World): void {
   if (w.traysLoose > 0 && w.tick % TICKS_PER_SECOND === 0) restock(w)
   for (const r of w.ofKind('returns')) {
+    // Prázdný box, který přijel po pásu, se rovnou zařadí do zásoby.
+    const box = r.cell >= 0 ? w.cells.item[r.cell] : -1
+    if (box >= 0 && r.usable && r.trays < rackSize(w, r)) {
+      w.cells.item[r.cell] = -1
+      w.boxes.remove(box)
+      r.trays++
+    }
     const h = r.porter
     if (!h) continue
     if (h.to !== h.tile) {
@@ -167,8 +175,8 @@ function findWork(w: World, r: GameObject, h: Porter): void {
     if (left <= 0) continue
     // Plná zóna stojí, tam se jede vždy. Jinak se kvůli pár boxům nevyplatí jít, dokud je zásoba.
     const full = o.trays >= w.data.reclaimLimit
-    if (!full && r.trays >= w.data.returnCapacity) continue
-    if (!full && !short && left < carry && r.trays >= w.data.returnCapacity / 2) continue
+    if (!full && r.trays >= rackSize(w, r)) continue
+    if (!full && !short && left < carry && r.trays >= rackSize(w, r) / 2) continue
     const score = (full ? 1000 : 0) + Math.min(left, carry) * 10 / (field[h.tile] + 5) + 1
     if (score > bestScore) { best = o; bestScore = score }
   }

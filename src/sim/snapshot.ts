@@ -1,5 +1,6 @@
-import { cellTicks } from './belts/move.ts'
-import { Item, Loc, State, toTicks, type GameObject, type World } from './state.ts'
+import { beltTicks, holdTicks } from './belts/move.ts'
+import { Item, Loc, Stage, State, toTicks, type GameObject, type World } from './state.ts'
+import { serviceTicks } from './world/level.ts'
 import { lookOf } from './people/look.ts'
 import { gateSpot } from '../data/gate.ts'
 import { gatePosition } from './world/gateroom.ts'
@@ -18,6 +19,9 @@ export const HAS_BAG = 2048
 export const AIRLINE_SHIFT = 8
 /** Věc na pásu: 1 = po kontrole, 2 = kufr. */
 export const IS_BAG = 2
+/** Podezřelý box a prázdný box na cestě zpátky. */
+export const IS_ALERT = 4
+export const IS_EMPTY = 8
 /**
  * Na entitu: id, x, y, stav, vzhled. U věcí na pásu jsou místo stavu příznaky, u nosiče počet boxů.
  * U pracujícího objektu je místo x příznak, jestli zrovna někoho kontroluje. Místo y je 1, když váha váží,
@@ -73,18 +77,20 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     out[o + 3] = p.state[i] + (stuck ? STUCK : 0) + (carries ? CARRIES : 0) +
       (p.state[i] === State.WAIT_TRAYS ? NEEDS_TRAYS : 0) +
       (p.bag[i] >= 0 ? HAS_BAG : 0) + (p.airline[i] << AIRLINE_SHIFT)
-    out[o + 4] = poseOf(w, i) + (inFrame && t === 0.5 ? FACES + SPREADS : 0)
+    out[o + 4] = poseOf(w, i) + (inFrame && t === 0.5 ? FACES + SPREADS : 0) + (p.state[i] === State.SERVE && p.stage[i] === Stage.SEARCH ? SPREADS : 0)
     o += STRIDE
   }
 
   const c = w.cells
-  const ticks = cellTicks(w)
+  const belt = beltTicks(w)
   const b = w.boxes.f
   let boxes = 0
   for (let i = 0; i < w.cellCount; i++) {
     if (c.item[i] < 0) continue
     // Do středu pole jede box směrem, odkud přijel, ze středu směrem pásu.
-    const t = c.slow[i] ? scanned(c.prog[i], ticks[c.slow[i]], ticks[0]) : Math.min(1, c.prog[i] / ticks[0]) - 0.5
+    const item = c.item[i]
+    const hold = c.slow[i] ? holdTicks(w, i, item) : c.dur[i]
+    const t = c.slow[i] ? scanned(c.prog[i], hold, belt) : Math.min(1, c.prog[i] / hold) - 0.5
     const dir = t < 0 ? c.from[i] : c.dir[i]
     out[o] = c.item[i]
     let x = DX[dir] * t
@@ -98,10 +104,9 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
     }
     out[o + 1] = (c.tile[i] % width) + 0.5 + x
     out[o + 2] = Math.floor(c.tile[i] / width) + 0.5 + y
-    const item = c.item[i]
-    out[o + 3] = b.screened[item] + b.kind[item] * IS_BAG + (b.airline[item] << AIRLINE_SHIFT)
+    out[o + 3] = b.screened[item] + (b.kind[item] === Item.BAG ? IS_BAG : 0) + (b.kind[item] === Item.EMPTY ? IS_EMPTY : 0) + (b.alert[item] ? IS_ALERT : 0) + (b.airline[item] << AIRLINE_SHIFT)
     const bag = b.kind[item] === Item.BAG
-    out[o + 4] = (c.bend[i] ? dir : c.dir[i]) + (!bag && b.last[item] ? HAS_LUGGAGE : 0) + ((bag ? b.shape[item] : lookOf(w, b.owner[item])) << LOOK_SHIFT)
+    out[o + 4] = (c.bend[i] ? dir : c.dir[i]) + (!bag && b.shape[item] ? HAS_LUGGAGE : 0) + ((bag ? b.shape[item] : lookOf(w, b.owner[item])) << LOOK_SHIFT)
     o += STRIDE
     boxes++
   }
@@ -123,7 +128,7 @@ export function writeSnapshot(w: World, reuse: ArrayBuffer | null): ArrayBuffer 
   }
   let active = 0
   for (const x of w.objects.values()) {
-    const [busy, load] = activity(w, x, ticks)
+    const [busy, load] = activity(w, x)
     if (!busy && !load) continue
     out[o] = x.id
     out[o + 1] = busy ? 1 : 0
@@ -178,15 +183,20 @@ function poseOf(w: World, i: number): number {
 }
 
 /** Pracuje na objektu někdo a co na něm leží? Podle toho se rozsvítí rentgen, váha a rám. */
-function activity(w: World, o: GameObject, ticks: number[]): [boolean, number] {
+function activity(w: World, o: GameObject): [boolean, number] {
   const c = w.cells
   const p = w.people.f
   if (o.kind === 'gate') return [w.flights.get(o.flight)?.open === true, 0]
   if (o.kind === 'xray') {
-    for (let i = o.cell; i < o.cell + o.length; i++) if (c.slow[i] && c.item[i] >= 0 && c.prog[i] < ticks[c.slow[i]]) return [true, 0]
-  } else if (o.kind === 'frame' || o.kind === 'counter') {
+    for (let i = o.cell; i < o.cell + o.length; i++) if (c.slow[i] && c.item[i] >= 0 && c.prog[i] < holdTicks(w, i, c.item[i])) return [true, w.boxes.f.alert[c.item[i]] ? 1 : 0]
+  } else if (o.kind === 'check') {
+    const i = o.cell + o.length - 1
+    return [c.item[i] >= 0 && w.boxes.f.alert[c.item[i]] === 1, 0]
+  } else if (o.kind === 'frame' || o.kind === 'counter' || o.kind === 'search' || o.kind === 'shop') {
     const i = o.slots.find((k) => k >= 0 && p.state[k] === State.SERVE) ?? -1
-    if (o.kind === 'frame') return [i >= 0, 0]
+    // Rám při pípnutí svítí červeně: buď pošle na prohlídku, nebo zdrží sám.
+    if (o.kind === 'frame') return [i >= 0, i >= 0 && (p.beep[i] === 1 || p.dur[i] > serviceTicks(w, o)) ? 1 : 0]
+    if (o.kind !== 'counter') return [i >= 0, 0]
     if (i >= 0 && p.bag[i] >= 0) return [true, 2 + w.boxes.f.shape[p.bag[i]]]
     return [i >= 0, c.item[o.cell + o.length] >= 0 ? 1 : 0]
   }

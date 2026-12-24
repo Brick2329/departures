@@ -10,9 +10,10 @@ const GLOBALS: [GlobalField, string][] = [
   ['turnaround', 'Pauza mezi lety (s)'], ['returnCapacity', 'Boxů u vratného bodu'],
   ['returnRange', 'Dosah vratného bodu'], ['reclaimLimit', 'Prázdných boxů u výstupu'], ['porterCarry', 'Nosič uveze'],
   ['porterSeconds', 'Nakládání nosiče (s)'], ['dayLength', 'Herní den (s)'], ['lanePrice', 'Pásky fronty (Kč/pole)'],
+  ['freeTime', 'Volný čas (s)'], ['shopVisits', 'Nejvýš obchodů'], ['beepShare', 'Rám pípne (%)'], ['handSeconds', 'Prověření na místě (s)'],
 ]
 
-export type Scene = 'empty' | 'line' | 'branched' | 'shared' | 'stress'
+export type Scene = 'empty' | 'line' | 'branched' | 'shared' | 'secured' | 'loop' | 'stress'
 
 export interface DebugActions {
   tune: (c: Command) => void
@@ -63,6 +64,8 @@ export class Debug {
         button('Základní linka', () => this.actions.restart(next, 'line')),
         button('Rozvětvená', () => this.actions.restart(next, 'branched')),
         button('Dvě společnosti', () => this.actions.restart(next, 'shared')),
+        button('Kontrola a obchod', () => this.actions.restart(next, 'secured')),
+        button('Vratný pás', () => this.actions.restart(next, 'loop')),
         button('Zátěž 1000 lidí', () => this.actions.restart(next, 'stress'))),
       el('p', { className: 'small' }, 'Ve scénách je stavění zdarma a hra se neukládá.'),
       el('div', { className: 'row' },

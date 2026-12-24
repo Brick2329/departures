@@ -1,3 +1,6 @@
+import { beepAt, needsHand } from '../stations/search.ts'
+import { hurries, pickShop, timeLeft } from '../stations/shops.ts'
+import { serviceTicks, slotsOf } from '../world/level.ts'
 import { leads } from '../belts/cells.ts'
 import type { Kind } from '../../data/objects.ts'
 import { collect, finishPacking } from '../stations/reclaim.ts'
@@ -15,7 +18,7 @@ import { approach, claimPlace, follow, glide, unclaim, vacate } from './move.ts'
 const RETRY = 5
 /** Odkud už jde rovnou na své místo (pole). */
 const NEAR = 6
-const STAGE_KIND: Kind[] = ['counter', 'deposit', 'frame', 'reclaim', 'gate']
+const STAGE_KIND: Kind[] = ['counter', 'deposit', 'frame', 'reclaim', 'gate', 'shop', 'search']
 
 export function updatePeople(w: World): void {
   const p = w.people.f
@@ -40,6 +43,12 @@ export function updatePeople(w: World): void {
         if (approach(w, i, spotOf(o, p.slot[i]))) beginService(w, i)
         break
       }
+      case State.QUEUE:
+        if (p.stage[i] === Stage.SHOP && (w.tick + i) % 20 === 0 && hurries(w, i, w.objects.get(p.station[i])!)) {
+          detach(w, i)
+          advance(w, i, Stage.GATE)
+        }
+        break
       case State.WAIT_TRAYS:
         if ((w.tick + i) % RETRY === 0) beginService(w, i)
         break
@@ -88,7 +97,7 @@ function moveUp(w: World, i: number): void {
 function beginService(w: World, i: number): void {
   const p = w.people.f
   const o = w.objects.get(p.station[i])!
-  const ticks = toTicks(w.data.objects[o.kind].seconds)
+  let ticks = serviceTicks(w, o)
   // Za rámem musí být kam vyjít a nesmí jím zrovna procházet nosič.
   if (o.kind === 'frame' && (w.occupant[o.exit] !== 0 || porterInFrame(w, o)) && ++p.wait[i] < 200) return
   if (o.kind === 'deposit' && !takeTrays(w, i, o)) {
@@ -98,6 +107,13 @@ function beginService(w: World, i: number): void {
   }
   p.problem[i] = Problem.NONE
   p.state[i] = State.SERVE
+  if (o.kind === 'deposit') ticks = Math.round((ticks * w.flights.get(p.flight[i])!.unload) / 100)
+  if (o.kind === 'frame') p.beep[i] = 0
+  if (o.kind === 'frame' && beepAt(w, o)) {
+    // Bez stanoviště ruční prohlídky zdrží prověření celý rám.
+    if (needsHand(w, o)) ticks += toTicks(w.data.handSeconds)
+    else p.beep[i] = 1
+  }
   p.timer[i] = ticks
   if (o.kind === 'frame') {
     // Obsluha rámu je samotný průchod na druhou stranu.
@@ -130,6 +146,12 @@ export function choose(w: World, i: number): void {
   const tile = p.tile[i]
   p.problem[i] = Problem.NONE
 
+  if (stage === Stage.SHOP) {
+    const shop = p.shops[i] > 0 ? pickShop(w, i) : null
+    if (shop) { setOff(w, i, shop, State.WALK); shop.inbound++ }
+    else advance(w, i, Stage.GATE)
+    return
+  }
   if (stage === Stage.GATE) {
     const gate = w.objects.get(w.flights.get(p.flight[i])!.gate)
     if (!gate) p.problem[i] = Problem.NO_STATION
@@ -139,7 +161,6 @@ export function choose(w: World, i: number): void {
   }
 
   const kind = STAGE_KIND[stage]
-  const def = w.data.objects[kind]
   const walkTicks = toTicks(1 / w.data.walkSpeed)
   const all = w.ofKind(kind)
   let best: GameObject | null = null
@@ -169,13 +190,16 @@ export function choose(w: World, i: number): void {
     if (kind !== 'reclaim') {
       let load = o.inbound + o.queue.length
       for (const s of o.slots) if (s >= 0) load++
-      if (load >= o.chain.length + def.slots) continue
-      cost += (load * toTicks(def.seconds)) / def.slots
+      const slots = slotsOf(w, o)
+      if (load >= o.chain.length + slots) continue
+      cost += (load * serviceTicks(w, o)) / slots
       // Mezi páskami se musí projít celá volná část.
       if (o.lane.length > 0) cost += Math.max(0, o.lane.length - load) * walkTicks
     }
     if (cost < bestCost) { best = o; bestCost = cost }
   }
+  // Stanoviště prohlídky mezitím zmizelo, cestující pokračuje bez ní.
+  if (stage === Stage.SEARCH && !reachable) { advance(w, i, Stage.RECLAIM); return }
   if (best) {
     if (kind === 'reclaim') headForReclaim(w, i, zoneWithBox(w, i) ?? best)
     else { setOff(w, i, best, State.WALK); best.inbound++ }
@@ -250,6 +274,7 @@ function walk(w: World, i: number): void {
     else {
       o.queue.push(i)
       p.state[i] = State.GATE_WAIT
+      p.late[i] = timeLeft(w, i) < 0 ? 1 : 0
       let seat = o.slots.indexOf(-1)
       if (seat < 0) seat = o.slots.length
       o.slots[seat] = i
