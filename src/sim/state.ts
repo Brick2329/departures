@@ -1,3 +1,4 @@
+import { airlines } from '../data/airlines.ts'
 import type { Contract } from '../data/contracts.ts'
 import type { GameData } from '../data/game.ts'
 import type { Kind } from '../data/objects.ts'
@@ -211,6 +212,26 @@ export interface Departure {
   happy: number
 }
 
+/** Souhrn jednoho herního dne. */
+export interface DayRecord {
+  day: number
+  boarded: number
+  departed: number
+  income: number
+  sales: number
+  wages: number
+  /** Spokojenost na konci dne v procentech, -1 = ještě nic neodletělo. */
+  mood: number
+}
+
+/** Co se stalo od posledního hlášení hráči. */
+export type News = { type: 'goal'; index: number } | { type: 'day'; record: DayRecord }
+
+/** Kolik posledních dní si hra pamatuje. */
+export const HISTORY = 60
+
+const perAirline = (): number[] => airlines.map(() => 0)
+
 export class World {
   readonly data: GameData
   /** Stavění zdarma a vše odemčené. Pro testy a ladicí scény. */
@@ -239,6 +260,15 @@ export class World {
   /** Odlety od posledního vyzvednutí, pro hlášení hráči. Neukládají se. */
   departures: Departure[] = []
   tick = 0
+  /** Jméno letiště. */
+  name = 'Departures'
+  /** Pořadí cíle, na kterém hráč pracuje. */
+  goal = 0
+  /** Provoz od začátku herního dne a dny předtím. */
+  today = { boarded: 0, departed: 0, byAirline: perAirline() }
+  history: DayRecord[] = []
+  /** Zprávy pro hráče od posledního vyzvednutí. Neukládají se. */
+  news: News[] = []
   /** Staví se víc objektů naráz, viz `rebuild`. */
   building = false
   /** Zvýší se s každou změnou mapy, zneplatní flow fieldy. */
@@ -283,7 +313,13 @@ export class World {
   flights = new Map<number, Flight>()
   nextFlightId = 1
   nextEntrance = 0
-  stats = { spawned: 0, boarded: 0, departed: 0 }
+  stats = {
+    spawned: 0, boarded: 0, departed: 0,
+    /** Tržby obchodů a boxy, které se vrátily po pásu, za celou hru. */
+    sales: 0, looped: 0,
+    /** Odlety podle společností. */
+    byAirline: perAirline(),
+  }
   /** Tiky nástupů za poslední minutu. */
   log: number[] = []
 

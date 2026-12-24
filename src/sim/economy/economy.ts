@@ -1,7 +1,7 @@
 import { airlines } from '../../data/airlines.ts'
 import { contractDefs, makeContract, type Contract } from '../../data/contracts.ts'
 import { valueOf } from '../world/level.ts'
-import type { Flight, World } from '../state.ts'
+import { HISTORY, toTicks, type Flight, type World } from '../state.ts'
 
 /** Zůstatek a cena všech staveb dohromady. */
 export function netWorth(w: World): number {
@@ -16,6 +16,9 @@ export function payFlight(w: World, f: Flight): void {
   w.incomeToday += reward
   // Za odlet polovina, za spokojené cestující druhá.
   w.reputation += Math.round((f.total + f.happy) / 2)
+  w.stats.byAirline[f.airline]++
+  w.today.byAirline[f.airline]++
+  w.today.departed++
   const happy = Math.round((f.happy / f.total) * 100)
   w.mood = w.mood < 0 ? happy : Math.round(w.mood * 0.6 + happy * 0.4)
   w.departures.push({ airline: f.airline, flight: f.id, reward, happy })
@@ -29,6 +32,14 @@ export function newDay(w: World, wages: number): void {
   const paid = w.sandbox ? wages : Math.min(wages, Math.max(0, netWorth(w) - w.data.worthFloor))
   w.money -= paid
   w.wagesPaid += paid
+  w.history.push({
+    day: Math.round(w.tick / toTicks(w.data.dayLength)), boarded: w.today.boarded, departed: w.today.departed,
+    income: w.incomeToday, sales: w.salesToday, wages: paid, mood: w.mood,
+  })
+  if (w.history.length > HISTORY) w.history.shift()
+  w.news.push({ type: 'day', record: w.history[w.history.length - 1] })
+  if (w.news.length > 20) w.news.shift()
+  w.today = { boarded: 0, departed: 0, byAirline: airlines.map(() => 0) }
   w.incomeToday = 0
   w.salesToday = 0
   for (const o of w.objects.values()) o.held = 0

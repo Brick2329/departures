@@ -10,8 +10,10 @@ const LEVELS = 4
 const STEP = 1 << (LEVELS - 1)
 /** Největší kresba v bodech světa. */
 const ROOM = 512
-/** Kolik stránek má textura na začátku. */
-const FIRST = 4
+/** Kolik stránek má textura na začátku. Běžné hře stačí, zvětšení by ji na čtvrt vteřiny zastavilo. */
+const FIRST = 8
+/** O kolik se zvětší, když obří letiště potřebuje víc. */
+const MORE = 4
 
 /** Obrázek v textuře, výřez je v jejích bodech. `x`, `y` je levý horní roh vůči počátku kresby v bodech světa. */
 export interface Frame {
@@ -84,6 +86,7 @@ export class Atlas {
   private waiting: Patch[] = []
   private texture: WebGLTexture | null = null
   private layers = 0
+  private wanted = FIRST
   private readonly side = ROOM * DENSITY
   /** Pomocná plátna. Prohlížeč při čtení kopíruje celé plátno, malé kresby proto mají svoje malé. */
   private readonly rooms = [160, 384, this.side].map((size) => {
@@ -91,6 +94,11 @@ export class Atlas {
     canvas.width = canvas.height = size
     return canvas.getContext('2d', { willReadFrequently: true })!
   })
+
+  /** Vezme místo předem. Každý gate má vlastní číslo, takže velké letiště potřebuje víc stránek. */
+  reserve(gates: number): void {
+    this.wanted = Math.max(this.wanted, FIRST + Math.ceil(gates / 5))
+  }
 
   get pageCount(): number {
     return this.pages.length
@@ -175,7 +183,7 @@ export class Atlas {
 
   /** Nahraje nové obrázky na grafickou kartu a připojí texturu. */
   upload(gl: WebGL2RenderingContext): void {
-    if (this.layers < this.pages.length || !this.texture) this.grow(gl)
+    if (this.layers < Math.max(this.wanted, this.pages.length) || !this.texture) this.grow(gl)
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture)
     for (const p of this.waiting) p.levels.forEach((data, k) => {
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, k, p.x >> k, p.y >> k, p.page, p.w >> k, p.h >> k, 1, gl.RGBA, gl.UNSIGNED_BYTE, data)
@@ -187,7 +195,7 @@ export class Atlas {
   private grow(gl: WebGL2RenderingContext): void {
     const old = this.texture
     const kept = this.layers
-    this.layers = Math.max(FIRST, kept * 2, this.pages.length)
+    this.layers = Math.max(this.wanted, kept > 0 ? kept + MORE : 0, this.pages.length)
     this.texture = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture)
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, LEVELS, gl.RGBA8, PAGE, PAGE, this.layers)

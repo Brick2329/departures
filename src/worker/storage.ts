@@ -10,12 +10,12 @@ function open(): Promise<IDBDatabase> {
   })
 }
 
-export async function readSave(key: string): Promise<string | null> {
+export async function readSave<T = string>(key: string): Promise<T | null> {
   const db = await open()
   try {
     return await new Promise((ok, fail) => {
       const r = db.transaction(STORE).objectStore(STORE).get(key)
-      r.onsuccess = () => ok((r.result as string | undefined) ?? null)
+      r.onsuccess = () => ok((r.result as T | undefined) ?? null)
       r.onerror = () => fail(r.error)
     })
   } finally {
@@ -23,12 +23,16 @@ export async function readSave(key: string): Promise<string | null> {
   }
 }
 
-export async function writeSave(key: string, text: string): Promise<void> {
+/** Zapíše všechno naráz, nebo nic. `null` klíč smaže. */
+export async function writeSave(entries: Record<string, unknown>): Promise<void> {
   const db = await open()
   try {
     await new Promise<void>((ok, fail) => {
       const t = db.transaction(STORE, 'readwrite')
-      t.objectStore(STORE).put(text, key)
+      for (const [key, value] of Object.entries(entries)) {
+        if (value === null) t.objectStore(STORE).delete(key)
+        else t.objectStore(STORE).put(value, key)
+      }
       t.oncomplete = () => ok()
       t.onerror = t.onabort = () => fail(t.error)
     })

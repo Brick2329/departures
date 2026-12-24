@@ -1,3 +1,4 @@
+import { airlines } from '../data/airlines.ts'
 import { contractDefs, type Contract } from '../data/contracts.ts'
 import { gameData, type GameData } from '../data/game.ts'
 import { makeFields, type PoolDump } from './pool.ts'
@@ -8,7 +9,7 @@ import { moveToEdge, widenStations } from './world/upgrade.ts'
 import { CELL_KEYS, World, type Flight, type GameObject } from './state.ts'
 
 /** Zvyš s každou změnou formátu a přidej převod do `MIGRATIONS`. */
-export const SAVE_VERSION = 6
+export const SAVE_VERSION = 7
 
 /** Převod z verze (klíč) na následující. */
 const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
@@ -59,13 +60,24 @@ const MIGRATIONS: Record<number, (world: SavedWorld) => void> = {
     s.offers = []
     if (s.data.objects.chute) delete s.data.objects.chute.reputation
   },
+  // Verze 7: cíle, statistiky dní a jméno letiště. Rozehraná hra zůstane odemčená.
+  6: (s) => {
+    s.data.unlockAll ??= 1
+    s.name = 'Departures'
+    s.goal = 0
+    const byAirline = airlines.map(() => 0)
+    const sales = s.objects.reduce((n, o) => n + (o.earned ?? 0), 0)
+    s.stats = { ...s.stats, sales, looped: 0, byAirline }
+    s.today = { boarded: 0, departed: 0, byAirline: [...byAirline] }
+    s.history = []
+  },
 }
 
 /** Čísla a příznaky, které se ukládají beze změny. */
 const SCALARS = [
   'tick', 'version', 'originX', 'originY', 'parcels', 'nextContractId', 'money', 'reputation', 'incomeToday', 'salesToday', 'mood', 'sortingUnlocked',
   'nextObjectId', 'strays', 'traysTotal', 'traysLoose', 'wagesPerDay', 'wagesDue', 'wagesPaid',
-  'nextFlightId', 'nextEntrance',
+  'nextFlightId', 'nextEntrance', 'goal',
 ] as const satisfies readonly (keyof World)[]
 
 interface SavedWorld extends Record<(typeof SCALARS)[number], number | boolean> {
@@ -80,6 +92,9 @@ interface SavedWorld extends Record<(typeof SCALARS)[number], number | boolean> 
   cells: { count: number; order: number[]; fields: Record<string, number[]> }
   flights: Flight[]
   stats: World['stats']
+  today: World['today']
+  history: World['history']
+  name: string
   log: number[]
 }
 
@@ -100,7 +115,7 @@ export function serialize(w: World): string {
     objects: [...w.objects.values()].map((o) => ({ ...o, fields: [] as GameObject['fields'], fieldVersions: [] as number[], staffField: null, staffFieldVersion: 0 })),
     people: w.people.dump(), boxes: w.boxes.dump(),
     cells: { count: w.cellCount, order: w.cellOrder, fields },
-    flights: [...w.flights.values()], stats: w.stats, log: w.log,
+    flights: [...w.flights.values()], stats: w.stats, today: w.today, history: w.history, name: w.name, log: w.log,
   } as SavedWorld
   for (const k of SCALARS) world[k] = w[k]
   const file: SaveFile = { format: 'departures', version: SAVE_VERSION, world }
@@ -163,6 +178,9 @@ function restore(s: SavedWorld): World {
   for (const k of CELL_KEYS) w.cells[k].set(s.cells.fields[k] ?? [])
   for (const f of s.flights) w.flights.set(f.id, f)
   w.stats = s.stats
+  w.today = s.today
+  w.history = s.history
+  w.name = String(s.name).slice(0, 24)
   w.log = s.log
   w.resizeMaps()
   restoreOccupancy(w)

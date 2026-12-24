@@ -3,19 +3,24 @@ import type { GameData } from '../data/game.ts'
 import type { Placement } from '../data/layouts.ts'
 import type { Kind } from '../data/objects.ts'
 import type { Blocker } from '../sim/sim.ts'
-import type { Departure, Issue } from '../sim/state.ts'
+import type { DayRecord, Departure, Issue, News } from '../sim/state.ts'
+import type { SlotInfo } from './slots.ts'
 import type { BuildError, Command } from '../sim/world/build.ts'
 
 /** Jak často chodí snímky (ms). Odpovídá jednomu tiku při rychlosti 1×. */
 export const FRAME_MS = 50
 
 export type ToWorker =
-  | { type: 'start'; seed: number; data: GameData; contracts: Contract[]; layout: Placement[]; warmup: number; sandbox: boolean; persist: boolean }
-  /** Načte uloženou hru. Když žádná není, začne novou. */
-  | { type: 'resume' }
+  /** Nová hra. Bez `slot` se nikam neukládá: ladicí scéna nebo provoz na pozadí menu. */
+  | { type: 'start'; seed: number; data: GameData; contracts: Contract[]; layout: Placement[]; warmup: number; sandbox: boolean; slot: string | null; name: string }
+  /** Načte uloženou hru z daného místa. */
+  | { type: 'resume'; slot: string }
   | { type: 'save' }
   | { type: 'export' }
-  | { type: 'import'; text: string }
+  /** Soubor se načte do daného místa. */
+  | { type: 'import'; text: string; slot: string }
+  | { type: 'slots' }
+  | { type: 'erase'; slot: string }
   | { type: 'commands'; list: Command[] }
   /** 0 = pauza. */
   | { type: 'speed'; value: number }
@@ -78,6 +83,8 @@ export interface FlightInfo {
   loaded: number
   inside: number
   outside: number
+  /** Nástup začal. */
+  open: boolean
 }
 
 export interface Info {
@@ -110,6 +117,15 @@ export interface Info {
   /** Ukládá se tahle hra sama? */
   persist: boolean
   day: number
+  /** Jaká část dne uplynula (0–1). */
+  dayPart: number
+  name: string
+  /** Pořadí cíle, kolik z něj je splněno, a zprávy od posledního hlášení. */
+  goal: { index: number; value: number }
+  news: News[]
+  history: DayRecord[]
+  today: { boarded: number; departed: number }
+  totals: { sales: number; byAirline: number[] }
   status: ObjectStatus[]
   selected: { id: number; queue: number; coming: number; busy: number; perMinute: number; boxes: number
     slots: number; wage: number; earned: number
@@ -132,6 +148,10 @@ export type FromWorker =
   | { type: 'rejected'; error: BuildError }
   /** Začala jiná hra, kamera i panely se nastaví znovu. */
   | { type: 'started' }
+  /** Uložené hry, null = volné místo. */
+  | { type: 'slots'; list: (SlotInfo | null)[] }
+  /** Uloženou hru nešlo načíst. */
+  | { type: 'failed' }
   | { type: 'saved'; at: number }
   | { type: 'exported'; text: string }
   | { type: 'notice'; text: string; bad: boolean }

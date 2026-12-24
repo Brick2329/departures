@@ -120,7 +120,7 @@ Hráč si vybírá společnost přímo u prázdného gatu, kde vidí, na co se z
 - **Peníze** plynou za každý odletěný let a z obchodů. Platí se jimi stavby, boxy, parcely, vylepšení a mzdy.
 - **Reputace** roste s odlety a spokojenými cestujícími. Každý, kdo odletí, přidá půl bodu, spokojený celý. Odemyká větší kontrakty a nové objekty.
 - **Spokojený** je ten, kdo došel ke gatu, než mu vypršel volný čas.
-- Samostatné body hra nemá.
+- Samostatné body hra nemá, v kariéře ale hráče vedou cíle.
 - Více přijatých kontraktů znamená více cestujících. Více gatů umožní plnit více letů najednou.
 
 ### Komerční zóna
@@ -128,6 +128,14 @@ Hráč si vybírá společnost přímo u prázdného gatu, kde vidí, na co se z
 Každý cestující má při vstupu rozpočet volného času (výchozí 180 s). Co mu zbude po kontrole, může strávit v obchodech cestou ke gatu. Překročení nic netrestá, jen nenakupuje a je méně spokojený. Obchody zabírají místo, stojí mzdu a prodlužují cestu, takže jejich umístění je součást optimalizace. Cestující se vrátí ke gatu dřív, než mu volný čas vyprší. Navštíví nejvýš dva různé obchody, útrata a chuť nakupovat záleží na typu kontraktu.
 
 Obchody mají čtyři podoby: novinky, kavárnu, duty free a módu. Nový dostane tu, které je na letišti nejméně.
+
+### Kariéra a cíle
+
+Čtrnáct cílů jde po sobě, od prvního odletu až po den, kdy odletí všechny čtyři společnosti. Každý vyplatí odměnu a poradí, jak na něj. Podle splněných cílů letiště stoupá: polní, regionální, mezinárodní, velké a světový uzel. Cíle nemají časový limit a po posledním se hraje dál. Jejich znění a hodnoty jsou v `src/data/goals.ts`.
+
+### Přehled
+
+Okno Přehled ukazuje označení letiště, celkové součty, lidi a příjmy za posledních čtrnáct dní, lety podle společností a všechny cíle.
 
 ### Ochrana před slepou uličkou
 
@@ -144,8 +152,29 @@ Grafika je čistá a jednoduchá izometrie, čitelnost má přednost před detai
 - Přepínatelná vrstva ukazuje fronty, zahlcená místa a vytížení stanic.
 - Kliknutí na objekt zobrazí průtok, frontu a obsluhu.
 - Panel ukazuje cestující za minutu, příjmy, mzdy a volné boxy.
-- Primární cíl je desktop s myší a klávesnicí: stavění tažením, R pro otočení, mezerník pro pauzu, kolečko pro zoom.
-- Krátký úvod vede hráče první linkou.
+- Primární cíl je desktop s myší a klávesnicí: stavění tažením, R pro otočení, mezerník pro pauzu, kolečko pro zoom. Všechny klávesy vypíše okno Jak se hraje.
+- Krátký úvod vede hráče první linkou, zvýrazní stavbu, která je na řadě, a na požádání linku postaví sám.
+- Zásah do letiště má odezvu: stavba dosedne na místo a zazní zvuk, po odletu se u gatu objeví vyplacená částka.
+
+### Menu a uložené hry
+
+Hlavní menu vypadá jako odletová tabule a za ním běží živé letiště. Nabízí pokračování, novou hru, uložené hry, nápovědu a nastavení. Esc ve hře otevře menu s pauzou.
+
+| Režim | Co znamená |
+| --- | --- |
+| Kariéra | stavby a kontrakty se odemykají s reputací, vedou ji cíle |
+| Odemčená hra | všechno je dostupné od začátku, peníze platí |
+| Volné stavění | všechno odemčené a zdarma, bez cílů |
+
+Hra má tři pozice a ukládá se sama každých patnáct vteřin i při odchodu. Uloženou hru jde vyvézt do souboru a zase nahrát.
+
+### Nastavení
+
+Hlasitost hudby, zvuků a ruchu letiště zvlášť, ostrost obrazu, velikost panelů, méně animací, ukazatel snímků, celá obrazovka, posun mapy u kraje obrazovky a pauza při přepnutí jinam. Automatická ostrost se sama sníží, když počítač nestíhá.
+
+### Zvuk a hudba
+
+Hra nemá žádné zvukové soubory. Efekty, ruch letiště i nástroje si při startu spočítá sama a hudbu z nich skládá za běhu ve čtyřech klidných stylech. Zvuky z mapy (pípnutí rámu, poplach rentgenu, kufr na váze) přicházejí ze strany, kde se staly, a s oddálením slábnou. Letadla nejsou vidět, odlet je jen slyšet.
 
 ### Postavy a zavazadla
 
@@ -220,7 +249,7 @@ Velikost plochy, parcel i objektů a všechny časy jsou nastavitelné v datový
 
 - Plocha se stěnou uprostřed. Výchozí odhad 20×14 polí se bude ladit za běhu.
 - Peníze na jednu základní linku a přibližně 20 % rezervy.
-- Po dobu testování je odemčené všechno (`unlockAll` v datech, jde vypnout v ladicím panelu). Zbytek téhle části platí pro zamčenou hru.
+- Zbytek téhle části platí pro kariéru. V ostatních režimech je odemčené všechno.
 - Odemčeno: check-in, pásy, odkládání, rentgen, rám, vyzvedávání, vratný bod a podjezd.
 - První kontrakt: regionální lety Vltavia Air.
 - Spojky, rozdělovače a filtr se odemknou s druhou společností.
@@ -251,9 +280,10 @@ Pracuj po fázích. Po každé nech hru spustitelnou, popiš, jak ji vyzkoušet,
 | 4. Progres | kontrakty s logy, odbavené kufry a nakládka, peníze, reputace, parcely, ukládání | hru lze hrát hodinu a načíst zpět |
 | 5. Izometrie | návrh vizuálů ke schválení, pak grafika, animace, optimalizace | 60 FPS při 1000 cestujících |
 | 6. Rozšíření | obchody, typy cestujících, dodatečná kontrola, vylepšení | každý prvek mění, jak hráč staví |
+| 7. Dokončení | menu, režimy, cíle, zvuk a hudba, nastavení, přehled, zveřejnění | hra je celá a běží na GitHub Pages |
 
 ## Mimo první verzi a otevřené otázky
 
-Mimo první verzi: multiplayer, mobilní ovládání, zvuk, přílety a přestupy.
+Mimo první verzi: multiplayer, mobilní ovládání, přílety a přestupy.
 
 - [ ] Ceny objektů, mzdy a odměny: první návrh udělá vývoj ve fázi 4, základní linka se má zaplatit asi za 5 letů

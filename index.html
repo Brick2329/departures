@@ -4,27 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Departures</title>
+    <meta name="description" content="Izometrická hra o odbavení na letišti. Postav přepážky, rentgeny a pásy tak, aby se nikdo nezdržel." />
+    <meta name="theme-color" content="#1c2430" />
+    <meta property="og:title" content="Departures" />
+    <meta property="og:description" content="Postav letištní odbavení, které stíhá." />
+    <meta property="og:type" content="website" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%231C2430'/><path d='M4 4l5 4-5 4' stroke='%23F2B705' stroke-width='2.5' fill='none'/></svg>" />
   </head>
-  <body>
+  <body data-screen="loading">
     <main id="stage"></main>
-    <header id="top"></header>
-    <aside id="left">
-      <section id="guide" class="panel"></section>
-      <section id="contracts" class="panel" hidden></section>
-      <section id="land" class="panel" hidden></section>
-      <section id="menu" class="panel" hidden></section>
-    </aside>
-    <aside id="side">
-      <section id="board"></section>
-      <section id="load" class="panel" hidden></section>
-      <section id="inspector" class="panel" hidden></section>
-    </aside>
-    <footer id="bottom">
-      <div id="notice" role="status"></div>
-      <div id="hint"></div>
-      <nav id="tools" aria-label="Stavění"></nav>
-    </footer>
+    <section id="loading"><h1>Departures</h1><p>Otevírám letiště</p><div><i></i></div></section>
+    <section id="title"></section>
+    <div id="hud">
+      <header id="top"></header>
+      <aside id="left">
+        <section id="guide" class="panel" hidden></section>
+        <section id="goal" class="panel" hidden></section>
+        <section id="contracts" class="panel" hidden></section>
+        <section id="land" class="panel" hidden></section>
+      </aside>
+      <aside id="side">
+        <section id="board"></section>
+        <section id="load" class="panel" hidden></section>
+        <section id="inspector" class="panel" hidden></section>
+      </aside>
+      <nav id="view" aria-label="Pohled"></nav>
+      <footer id="bottom">
+        <div id="notice" role="status"></div>
+        <div id="hint"></div>
+        <nav id="tools" aria-label="Stavění"></nav>
+      </footer>
+    </div>
+    <div id="floats" aria-hidden="true"></div>
+    <output id="fps" hidden></output>
     <section id="debug" class="panel" hidden></section>
     <script type="module" src="/src/main.ts"></script>
   </body>

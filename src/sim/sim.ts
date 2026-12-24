@@ -4,6 +4,7 @@ import type { Placement } from '../data/layouts.ts'
 import { strandedBoxes } from './belts/cells.ts'
 import { moveBelts } from './belts/move.ts'
 import { refreshOffers } from './economy/economy.ts'
+import { updateGoals } from './goals.ts'
 import { updateFlights } from './flights/flights.ts'
 import { updatePeople } from './people/people.ts'
 import { writeSnapshot } from './snapshot.ts'
@@ -87,6 +88,7 @@ export class Sim {
       updatePeople(this.world)
       updateTrays(this.world)
       updateStats(this.world)
+      updateGoals(this.world)
     }
   }
 
@@ -130,7 +132,7 @@ export class Sim {
     let h = 0x811c9dc5
     const mix = (v: number) => { h = Math.imul(h ^ v, 0x01000193) >>> 0 }
     mix(w.tick)
-    for (const v of [w.rng.state, w.traysTotal, w.traysLoose, w.wagesDue, w.wagesPaid, w.money, w.reputation, w.mood, w.parcels, w.width]) mix(v)
+    for (const v of [w.rng.state, w.traysTotal, w.traysLoose, w.wagesDue, w.wagesPaid, w.money, w.reputation, w.mood, w.parcels, w.width, w.goal, w.stats.sales, w.stats.looped, w.today.boarded]) mix(v)
     for (const pool of [w.people, w.boxes]) {
       for (const key of ['alive', ...pool.keys] as const) {
         const a = (pool.f as Record<string, Int32Array>)[key]

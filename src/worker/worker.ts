@@ -1,9 +1,10 @@
-import { firstContract } from '../data/contracts.ts'
-import { gameData } from '../data/game.ts'
+import { goals } from '../data/goals.ts'
 import { itemBit, Item, perMinute, TICKS_PER_SECOND, toTicks, type World } from '../sim/state.ts'
 import { deserialize, SaveError, serialize } from '../sim/save.ts'
 import { nextUpgrade, slotsOf, valueOf, wageOf } from '../sim/world/level.ts'
 import { landPrice } from '../sim/world/expand.ts'
+import { measure } from '../sim/goals.ts'
+import { describe, erase, listSlots, store } from './slots.ts'
 import { readSave, writeSave } from './storage.ts'
 import { feedOf, leads, strandedBoxes } from '../sim/belts/cells.ts'
 import { mouthOf } from '../sim/world/queues.ts'
@@ -25,10 +26,9 @@ let behind = 0
 let tickMs = 0
 const buffers: ArrayBuffer[] = []
 
-const SLOT = 'auto'
 const SAVE_MS = 15_000
-/** Ladicí scény se neukládají, aby nepřepsaly rozehranou hru. */
-let persist = false
+/** Kam se hra ukládá. Ladicí scény a provoz na pozadí menu nikam. */
+let slot: string | null = null
 let savedTick = -1
 /** Zápisy jdou po sobě, aby starší nepřepsal novější. */
 let writing: Promise<unknown> = Promise.resolve()
@@ -41,15 +41,23 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data
   switch (m.type) {
     case 'start':
-      if (!m.persist) save()
-      begin(new Sim({ seed: m.seed, data: m.data, contracts: m.contracts, sandbox: m.sandbox }), m.persist)
+      save()
+      begin(new Sim({ seed: m.seed, data: m.data, contracts: m.contracts, sandbox: m.sandbox }), m.slot)
+      sim!.world.name = m.name
       sim!.build(m.layout)
       sim!.step(m.warmup)
       sendAll()
       save()
       break
     case 'resume':
-      void resume()
+      void resume(m.slot)
+      break
+    case 'slots':
+      void slots()
+      break
+    case 'erase':
+      writing = writing.then(() => erase(m.slot)).catch(() => {})
+      void slots()
       break
     case 'save':
       save()
@@ -59,12 +67,16 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       break
     case 'import':
       try {
-        begin(Sim.from(deserialize(m.text)), true)
+        const world = deserialize(m.text)
+        save()
+        begin(Sim.from(world), m.slot)
         sendAll()
         save()
         post({ type: 'notice', text: 'Hra je načtená.', bad: false })
       } catch (e) {
         post({ type: 'notice', text: e instanceof SaveError ? e.message : 'Hru nejde načíst.', bad: true })
+        // Z menu není kam se vrátit, rozehraná hra běží dál.
+        if (!slot) post({ type: 'failed' })
       }
       break
     case 'commands': {
@@ -92,9 +104,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   }
 }
 
-function begin(next: Sim, keep: boolean): void {
+function begin(next: Sim, to: string | null): void {
   sim = next
-  persist = keep
+  slot = to
   selected = 0
   savedTick = -1
   behind = 0
@@ -102,11 +114,12 @@ function begin(next: Sim, keep: boolean): void {
 }
 
 function save(): void {
-  if (!sim || !persist) return
+  if (!sim || !slot) return
   const text = serialize(sim.world)
+  const info = describe(slot, sim.world, Date.now())
   savedTick = sim.world.tick
-  writing = writing.then(() => writeSave(SLOT, text)).then(
-    () => { saveFailed = false; post({ type: 'saved', at: Date.now() }) },
+  writing = writing.then(() => store(info, text)).then(
+    () => { saveFailed = false; post({ type: 'saved', at: info.at }) },
     () => {
       if (!saveFailed) post({ type: 'notice', text: 'Hru se nedaří uložit. Vyexportuj ji do souboru.', bad: true })
       saveFailed = true
@@ -114,22 +127,33 @@ function save(): void {
   )
 }
 
-async function resume(): Promise<void> {
-  let world: World | null = null
+async function resume(from: string): Promise<void> {
   let text: string | null = null
+  let world: World | null = null
+  save()
   try {
     await writing
-    text = await readSave(SLOT)
+    text = await readSave(from)
     if (text) world = deserialize(text)
+    if (!world) post({ type: 'notice', text: 'Tahle hra už tu není.', bad: true })
   } catch (e) {
-    if (text) {
-      // Nečitelná hra se nezahodí, zůstane stranou.
-      await writeSave('broken', text).catch(() => {})
-      post({ type: 'notice', text: `${e instanceof SaveError ? e.message : 'Uložená hra je poškozená.'} Začínáš novou.`, bad: true })
-    } else post({ type: 'notice', text: 'Prohlížeč nedovolí hru ukládat.', bad: true })
+    // Nečitelná hra se nezahodí, zůstane stranou.
+    if (text) await writeSave({ broken: text }).catch(() => {})
+    post({ type: 'notice', text: text ? (e instanceof SaveError ? e.message : 'Uložená hra je poškozená.') : 'Prohlížeč nedovolí hru číst.', bad: true })
   }
-  begin(world ? Sim.from(world) : new Sim({ seed: Date.now() % 2 ** 31, data: structuredClone(gameData), contracts: [firstContract], sandbox: false }), true)
+  if (!world) return post({ type: 'failed' })
+  begin(Sim.from(world), from)
   sendAll()
+}
+
+async function slots(): Promise<void> {
+  try {
+    await writing
+    post({ type: 'slots', list: await listSlots() })
+  } catch {
+    post({ type: 'notice', text: 'Prohlížeč nedovolí hru ukládat.', bad: true })
+    post({ type: 'slots', list: [null, null, null] })
+  }
 }
 
 function sendAll(): void {
@@ -181,7 +205,7 @@ function sendInfo(): void {
       tick: w.tick, departed: w.stats.departed, boarded: w.stats.boarded,
       people: w.people.count, boxes: w.boxes.count, perMinute: perMinute(w.log, w.tick),
       flights: [...w.flights.values()].map((f) => ({
-        id: f.id, airline: f.airline, gate: f.gate, total: f.total, boarded: f.boarded, bags: f.bags, loaded: f.loaded,
+        id: f.id, airline: f.airline, gate: f.gate, total: f.total, boarded: f.boarded, bags: f.bags, loaded: f.loaded, open: f.open,
         inside: f.spawned - f.boarded, outside: due(w, f) - f.spawned,
       })),
       blockers: sim.blockers(), stranded: strandedBoxes(w), selected: info, tickMs,
@@ -189,7 +213,11 @@ function sendInfo(): void {
       wages: { perDay: w.wagesPerDay, paid: w.wagesPaid },
       money: w.money, incomeToday: w.incomeToday, salesToday: w.salesToday, mood: w.mood, reputation: w.reputation, sandbox: w.sandbox, sortingUnlocked: w.sortingUnlocked,
       contracts: w.contracts, offers: w.offers, land: [0, 1, 2, 3].map((d) => landPrice(w, d)),
-      departures: w.departures.splice(0), persist,
+      departures: w.departures.splice(0), persist: slot !== null, name: w.name,
+      goal: { index: w.sandbox ? -1 : w.goal, value: !w.sandbox && goals[w.goal] ? measure(w, goals[w.goal].measure) : 0 },
+      news: w.news.splice(0), history: w.history, today: { boarded: w.today.boarded, departed: w.today.departed },
+      totals: { sales: w.stats.sales, byAirline: w.stats.byAirline },
+      dayPart: (w.tick % toTicks(w.data.dayLength)) / toTicks(w.data.dayLength),
       day: Math.floor(w.tick / toTicks(w.data.dayLength)) + 1,
       status: [...w.objects.values()].map((x) => ({
         id: x.id, working: x.working, blocked: x.blocked, trays: x.trays, held: x.held / TICKS_PER_SECOND,

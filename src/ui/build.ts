@@ -7,15 +7,24 @@ import { accessTiles, distance, footprint, side } from '../sim/world/geometry.ts
 import type { GameData } from '../data/game.ts'
 import type { MapObject } from '../worker/protocol.ts'
 import { button, byId, el } from './dom.ts'
+import { dialogOpen } from './dialog.ts'
+import { icon, thumbnail } from './icons.ts'
 import { czk, NAMES } from './names.ts'
 
 type Tool = { type: 'select' } | { type: 'remove' } | { type: 'build'; kind: Kind } | { type: 'move'; id: number } | { type: 'lane' }
 
-const KINDS: [Kind, string][] = [
-  ['counter', '1'], ['deposit', '2'], ['belt', '3'], ['xray', '4'], ['frame', '5'], ['reclaim', '6'],
-  ['returns', '7'], ['underpass', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-'],
-  ['shop', 'O'], ['check', 'C'], ['search', 'H'],
+/** Stavby v liště po skupinách a jejich klávesy. */
+const GROUPS: [string, [Kind, string][]][] = [
+  ['Odbavení', [['counter', '1'], ['deposit', '2'], ['returns', '7']]],
+  ['Pásy', [['belt', '3'], ['underpass', '8'], ['merger', '9'], ['splitter', '0'], ['crossing', '-']]],
+  ['Kontrola', [['xray', '4'], ['frame', '5'], ['reclaim', '6'], ['check', 'C'], ['search', 'H']]],
+  ['Obchod', [['shop', 'O']]],
 ]
+const KINDS = GROUPS.flatMap(([, list]) => list)
+/** Klávesy, kterými se drží posun mapy, a kam se mapa hýbe. */
+const PANS: Record<string, [number, number]> = {
+  ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [1, 0], KeyD: [-1, 0], KeyW: [0, 1], KeyS: [0, -1],
+}
 
 interface Hooks {
   send: (list: Command[]) => void
@@ -23,7 +32,12 @@ interface Hooks {
   reject: (e: BuildError) => void
   togglePause: () => void
   toggleOverlay: () => void
-  toggleContracts: () => void
+  /** Klávesa, která nepatří stavění. Vrátí true, když ji hra zná. */
+  key: (code: string) => boolean
+  /** Esc, když už není co rušit. */
+  menu: () => void
+  /** Zvuk k tomu, co hráč udělal. */
+  sound: (name: 'pick' | 'build' | 'belt' | 'remove' | 'turn') => void
   /** Klepnutí na zamčenou stavbu. */
   locked: (e: BuildError) => void
   /** Další vylepšení vybraného objektu. */
@@ -40,6 +54,10 @@ export class Builder {
   private rot = 0
   private flip = false
   private hover = { x: -1, y: -1 }
+  /** V hlavním menu se nestaví. */
+  enabled = false
+  private readonly held = new Set<string>()
+  private pointer: { x: number; y: number } | null = null
   /** Pole tažené trasy pásu. */
   private path: { x: number; y: number }[] | null = null
   private drag: { x: number; y: number; moved: boolean; button: number } | null = null
@@ -56,17 +74,17 @@ export class Builder {
   constructor(view: View, hooks: Hooks) {
     this.view = view
     this.hooks = hooks
-    const add = (key: string, label: string, hint: string, tool: Tool) => {
-      const b = button(label, () => this.use(tool))
-      b.append(el('kbd', {}, hint))
-      if (tool.type === 'build') b.append(el('small', {}))
+    const add = (key: string, label: string, hint: string, tool: Tool, picture: Element) => {
+      const b = button(null, () => { this.hooks.sound('pick'); this.use(tool) })
+      b.append(el('span', { className: 'picture' }, picture as HTMLElement), el('span', { className: 'name' }, label), el('small', {}), el('kbd', {}, hint))
       this.buttons.set(key, b)
-      byId('tools').append(b)
+      return b
     }
-    add('select', 'Vybrat', 'Esc', { type: 'select' })
-    for (const [kind, key] of KINDS) add(kind, NAMES[kind], key, { type: 'build', kind })
-    add('lane', 'Pásky fronty', 'P', { type: 'lane' })
-    add('remove', 'Bourat', 'X', { type: 'remove' })
+    const group = (name: string, ...list: HTMLElement[]) => el('div', { className: 'group', role: 'group', ariaLabel: name }, ...list)
+    byId('tools').append(
+      group('Nástroje', add('select', 'Vybrat', 'Esc', { type: 'select' }, icon('select', 24)), add('remove', 'Bourat', 'X', { type: 'remove' }, icon('remove', 24)),
+        add('lane', 'Pásky', 'P', { type: 'lane' }, icon('lane', 24))),
+      ...GROUPS.map(([name, list]) => group(name, ...list.map(([kind, key]) => add(kind, NAMES[kind], key, { type: 'build', kind }, thumbnail(kind, 46, 34))))))
     this.listen()
     this.use({ type: 'select' })
   }
@@ -105,6 +123,7 @@ export class Builder {
     }
     const lane = this.buttons.get('lane')!
     lane.title = 'Vyznač páskami, kudy se má fronta vinout'
+    lane.querySelector('small')!.textContent = free ? 'zdarma' : `${this.mirror.data.lanePrice} Kč/pole`
     this.draw()
   }
 
@@ -150,6 +169,7 @@ export class Builder {
       return
     }
     this.rot = (this.rot + 1) % 4
+    this.hooks.sound('turn')
     this.draw()
   }
 
@@ -165,7 +185,7 @@ export class Builder {
   removeSelected(): void {
     const o = this.objects.get(this.selected)
     if (o && this.mirror.data.objects[o.kind].fixed) this.hooks.reject('fixed')
-    else if (o) this.hooks.send([{ type: 'remove', id: this.selected }])
+    else if (o) { this.hooks.sound('remove'); this.hooks.send([{ type: 'remove', id: this.selected }]) }
   }
 
   private objectAt(x: number, y: number): MapObject | null {
@@ -307,6 +327,7 @@ export class Builder {
     const s = this.spot(kind)
     const error = checkPlacement(this.mirror, kind, s.x, s.y, s.rot, t.type === 'move' ? t.id : 0)
     if (error) return this.hooks.reject(error)
+    this.hooks.sound('build')
     if (t.type === 'build') this.hooks.send([{ type: 'place', kind, ...s, flip: this.flip }])
     else {
       this.hooks.send([{ type: 'move', id: t.id, ...s, flip: this.flip }])
@@ -325,6 +346,7 @@ export class Builder {
     if (this.mirror.data.objects[o.kind].fixed) return this.drag?.moved ? undefined : this.hooks.reject('fixed')
     // Odebrat hned i z kopie, aby tažení neposlalo stejný objekt dvakrát.
     for (const t of o.tiles) this.mirror.objectAt[t] = 0
+    this.hooks.sound('remove')
     this.hooks.send([{ type: 'remove', id: o.id }])
   }
 
@@ -348,24 +370,47 @@ export class Builder {
       const plan = this.lanePlan(this.path!)
       this.path = null
       if (!plan || plan.error) this.hooks.reject(plan?.error ?? 'laneStart')
-      else this.hooks.send([{ type: 'lane', id: plan.station.id, tiles: plan.tiles }])
+      else { this.hooks.sound('build'); this.hooks.send([{ type: 'lane', id: plan.station.id, tiles: plan.tiles }]) }
       return
     }
     const plan = this.beltPlan(this.path!)
     this.path = null
     const good = plan.filter((p) => p.ghost.ok)
-    if (good.length > 0) this.hooks.send(good.map((p) => p.command))
+    if (good.length > 0) { this.hooks.sound('belt'); this.hooks.send(good.map((p) => p.command)) }
     if (good.length < plan.length) {
       const cost = plan.reduce((n, { command: c }) => n + (c.type === 'place' ? this.mirror.data.objects[c.kind].price : 0), 0)
       this.hooks.reject(!this.free && cost > this.money ? 'noMoney' : 'wrongZone')
     }
   }
 
+  /** Plynulý posun mapy drženou klávesou nebo kurzorem u kraje. Volá se každý snímek. */
+  drift(seconds: number, edge: boolean): void {
+    if (!this.enabled || dialogOpen()) { this.held.clear(); return }
+    let x = 0
+    let y = 0
+    for (const code of this.held) { x += PANS[code][0]; y += PANS[code][1] }
+    if (edge && this.pointer && !this.drag) {
+      const { x: px, y: py } = this.pointer
+      if (px < 6) x++
+      if (px > innerWidth - 6) x--
+      if (py < 6) y++
+      if (py > innerHeight - 6) y--
+    }
+    if (x === 0 && y === 0) return
+    const step = 900 * seconds / Math.max(1, Math.hypot(x, y))
+    this.view.pan(x * step, y * step)
+  }
+
+  /** Zvýrazní v liště stavbu, kterou má hráč postavit jako další. */
+  suggest(kind: Kind | null): void {
+    for (const [key, b] of this.buttons) b.classList.toggle('suggested', key === kind)
+  }
+
   private listen(): void {
     const stage = byId('stage')
     stage.addEventListener('contextmenu', (e) => e.preventDefault())
     stage.addEventListener('pointerdown', (e) => {
-      if (!this.mirror) return
+      if (!this.mirror || !this.enabled) return
       ;(document.activeElement as HTMLElement | null)?.blur()
       stage.setPointerCapture(e.pointerId)
       this.hover = this.view.tileAt(e.clientX, e.clientY)
@@ -374,7 +419,7 @@ export class Builder {
       this.draw()
     })
     stage.addEventListener('pointermove', (e) => {
-      if (!this.mirror) return
+      if (!this.mirror || !this.enabled) return
       const d = this.drag
       if (d && (d.button !== 0 || this.tool.type === 'select')) {
         if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return
@@ -408,21 +453,21 @@ export class Builder {
     stage.addEventListener('pointercancel', () => { this.drag = null; this.path = null; delete stage.dataset.pan; this.draw() })
     stage.addEventListener('wheel', (e) => {
       e.preventDefault()
+      if (!this.enabled) return
       const unit = e.deltaMode === 1 ? 16 : 1
       this.view.zoom(Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY)
     }, { passive: false })
 
     window.addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || !this.mirror) return
-      const pan: Record<string, [number, number]> = {
-        ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60],
-      }
+      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || !this.mirror || !this.enabled || dialogOpen()) return
       const kind = KINDS.find(([, key]) => key === digit(e))?.[0]
       if (kind) this.use({ type: 'build', kind })
       else if (e.code === 'Space') { if (!e.repeat) this.hooks.togglePause() }
-      else if (e.key === 'Escape') { this.use({ type: 'select' }); this.pick(0) }
+      else if (e.key === 'Escape') {
+        if (this.tool.type === 'select' && this.selected === 0) this.hooks.menu()
+        else { this.use({ type: 'select' }); this.pick(0) }
+      } else if (PANS[e.code]) this.held.add(e.code)
       else if (e.code === 'KeyQ') this.hooks.toggleOverlay()
-      else if (e.code === 'KeyK') this.hooks.toggleContracts()
       else if (e.code === 'KeyR') this.rotate()
       else if (e.code === 'KeyF') { this.flip = !this.flip; this.draw() }
       else if (e.code === 'KeyM') this.startMove()
@@ -430,10 +475,13 @@ export class Builder {
       else if (e.code === 'KeyP') this.use({ type: 'lane' })
       else if (e.code === 'KeyX') this.use({ type: 'remove' })
       else if (e.key === 'Delete' || e.key === 'Backspace') this.removeSelected()
-      else if (pan[e.key]) this.view.pan(...pan[e.key])
-      else return
+      else if (!this.hooks.key(e.code)) return
       e.preventDefault()
     })
+    window.addEventListener('keyup', (e) => this.held.delete(e.code))
+    window.addEventListener('blur', () => { this.held.clear(); this.pointer = null })
+    window.addEventListener('pointermove', (e) => { this.pointer = { x: e.clientX, y: e.clientY } })
+    document.addEventListener('pointerleave', () => { this.pointer = null })
   }
 }
 

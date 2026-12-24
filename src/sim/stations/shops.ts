@@ -50,6 +50,7 @@ export function shopped(w: World, i: number, o: GameObject): void {
   w.money += paid
   w.incomeToday += paid
   w.salesToday += paid
+  w.stats.sales += paid
   o.earned += paid
   p.lastShop[i] = o.id
   p.shops[i]--

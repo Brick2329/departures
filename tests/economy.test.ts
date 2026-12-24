@@ -1,3 +1,6 @@
+import { audit, runUntil } from './helpers.ts'
+import { goals } from '../src/data/goals.ts'
+import { dataFor } from '../src/data/modes.ts'
 import { expect, test } from 'vitest'
 import { airlines } from '../src/data/airlines.ts'
 import { gameData } from '../src/data/game.ts'
@@ -5,11 +8,10 @@ import { basicLine } from '../src/data/layouts.ts'
 import type { Kind } from '../src/data/objects.ts'
 import { netWorth } from '../src/sim/economy/economy.ts'
 import { Sim } from '../src/sim/sim.ts'
-import { audit, runUntil, withData } from './helpers.ts'
 
 const lineCost = basicLine.reduce((n, [k]) => n + gameData.objects[k].price, 0)
-const game = (seed = 1) => new Sim({ seed, sandbox: false })
-const locked = () => new Sim({ seed: 1, sandbox: false, data: withData((d) => { d.unlockAll = 0 }) })
+const game = (seed = 1) => new Sim({ seed, sandbox: false, data: dataFor('open') })
+const locked = () => new Sim({ seed: 1, sandbox: false, data: dataFor('career') })
 const pay = (sim: Sim) => basicLine.map(([kind, x, y, rot, flip]) => {
   if (kind === 'gate') return sim.build([[kind, x, y]])[0]
   const r = sim.execute({ type: 'place', kind, x, y, rot, flip })
@@ -31,6 +33,8 @@ test('základní linka se zaplatí asi za 5 letů i s mzdami', () => {
     const sim = game(seed)
     pay(sim)
     const w = sim.world
+    // Bez odměn za cíle, linka se má uživit sama.
+    w.goal = goals.length
     const start = w.money
     // Nezaplacené mzdy se počítají, jako by se platily průběžně.
     runUntil(sim, () => w.money - w.wagesDue / (gameData.dayLength * 20) - start >= lineCost, 60_000)

@@ -79,6 +79,7 @@ export function updateTrays(w: World): void {
       w.cells.item[r.cell] = -1
       w.boxes.remove(box)
       r.trays++
+      w.stats.looped++
     }
     const h = r.porter
     if (!h) continue

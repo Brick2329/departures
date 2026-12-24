@@ -141,6 +141,7 @@ export function finishBoarding(w: World, i: number): void {
   leave(w, i)
   w.people.remove(i)
   w.stats.boarded++
+  w.today.boarded++
   record(g.log, w.tick)
   record(w.log, w.tick)
 }

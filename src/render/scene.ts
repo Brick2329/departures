@@ -32,10 +32,19 @@ interface Body {
   busy: boolean
   /** Váha: 0 nic, 1 váží, 2 a víc = leží na ní kufr daného tvaru. */
   load: number
+  /** Hodnoty minulého snímku, podle nich se pozná událost. */
+  was: number
+  worked: boolean
   /** Plynulé rozsvěcení 0–1. */
   glow: number
   trays: number
+  /** Kdy stavba dosedne na místo, 0 = už stojí. */
+  born: number
 }
+
+/** Jak dlouho nová stavba dosedá (ms) a o kolik se opozdí každá další z téhož tahu. */
+const LAND_MS = 230
+const LAND_STEP = 14
 
 /** Díl objektu na svém místě. Seznam je seřazený podle hloubky. */
 interface Placed { key: number; x: number; y: number; part: Part; body: Body | null }
@@ -80,6 +89,10 @@ export class Scene {
   private tick0 = 0
   private tick1 = 0
   private last = 0
+  /** Po načtení jiné mapy stavby prostě stojí. */
+  private fresh = true
+  /** Bez ozdobných animací. */
+  calm = false
 
   // Pohyblivé věci jednoho snímku.
   private n = 0
@@ -97,6 +110,7 @@ export class Scene {
   /** Po načtení jiné hry se staré polohy nesmí míchat s novými. */
   reset(): void {
     this.frame += 2
+    this.fresh = true
   }
 
   setMap(data: GameData, objects: MapObject[]): void {
@@ -111,13 +125,16 @@ export class Scene {
     const at = new Map<number, MapObject>()
     for (const o of objects) for (const t of o.tiles) at.set(t, o)
     let gates = 0
+    const now = performance.now()
+    let landed = 0
     for (const o of objects) {
       this.sprites.prepare(o.airline)
       const set = this.sprites.object(lookOfObject(o, o.kind === 'gate' ? ++gates : 0, at, width))
       const old = before.get(o.id)
       const body: Body = {
         o, set, x: (o.x - o.y) * HALF_W, y: (o.x + o.y) * HALF_H, depth: o.x + o.y,
-        busy: false, load: 0, glow: old?.glow ?? 0, trays: old?.trays ?? 0,
+        busy: false, load: old?.load ?? 0, was: old?.load ?? 0, worked: old?.busy ?? false, glow: old?.glow ?? 0, trays: old?.trays ?? 0,
+        born: old ? (old.o.level === o.level ? old.born : now) : this.fresh || this.calm ? 0 : now + Math.min(500, landed++ * LAND_STEP),
       }
       this.bodies.set(o.id, body)
       this.place(set, body, body.x, body.y, body.depth)
@@ -130,6 +147,7 @@ export class Scene {
     for (let y = 0; y < height; y++) {
       if (!at.has(y * width + wallX)) this.place(wall, null, (wallX - y) * HALF_W, (wallX + y) * HALF_H, wallX + y)
     }
+    this.fresh = false
     this.low.sort((a, b) => a.key - b.key)
     this.parts.sort((a, b) => a.key - b.key)
     this.keys = Float32Array.from(this.parts, (p) => p.key)
@@ -218,13 +236,48 @@ export class Scene {
     this.items.read(s, o += s[1] * STRIDE, s[2], this.frame, t)
     this.porters.read(s, o += s[2] * STRIDE, s[3], this.frame, t)
     o += s[3] * STRIDE
-    for (const b of this.bodies.values()) { b.busy = false; b.load = 0 }
+    for (const b of this.bodies.values()) { b.was = b.load; b.worked = b.busy; b.busy = false; b.load = 0 }
     for (let k = 0; k < s[4]; k++, o += STRIDE) {
       const b = this.bodies.get(s[o])
       if (!b) continue
       b.busy = s[o + 1] > 0
       b.load = s[o + 2]
     }
+    if (this.onSound) for (const b of this.bodies.values()) this.listen(b)
+  }
+
+  /** Zavolá se, když je na mapě co slyšet. Poloha je v bodech světa. */
+  onSound: ((what: 'beep' | 'alert' | 'scan' | 'thud' | 'stamp', x: number, y: number) => void) | null = null
+
+  private listen(b: Body): void {
+    const { kind } = b.o
+    if (kind === 'frame') { if (b.load === 1 && b.was !== 1) this.onSound!('beep', b.x, b.y) }
+    else if (kind === 'xray') {
+      if (b.load === 1 && b.was !== 1) this.onSound!('alert', b.x, b.y)
+      else if (b.busy && !b.worked) this.onSound!('scan', b.x, b.y)
+    } else if (kind === 'counter') {
+      if (b.load > 1 && b.was <= 1) this.onSound!('thud', b.x, b.y)
+      else if (b.worked && !b.busy) this.onSound!('stamp', b.x, b.y)
+    }
+  }
+
+  /** Kolik lidí je v záběru a na mapě a kolik polí pásů je vidět. Pro hlasitost ruchu. */
+  crowd(view: Bounds): { people: number; belts: number } {
+    let people = 0
+    let belts = 0
+    const p = this.people
+    for (let k = 0; k < p.count; k++) {
+      const id = p.ids[k]
+      const x = (p.x1[id] - p.y1[id]) * HALF_W
+      const y = (p.x1[id] + p.y1[id]) * HALF_H
+      if (x > view.left && x < view.right && y > view.top && y < view.bottom) people++
+    }
+    for (const l of this.lanes) {
+      const x = (l.x - l.y) * HALF_W
+      const y = (l.x + l.y) * HALF_H
+      if (x > view.left && x < view.right && y > view.top && y < view.bottom) belts += l.length
+    }
+    return { people, belts }
   }
 
   private progress(now: number): number {
@@ -320,6 +373,15 @@ export class Scene {
 
   private putPart(batch: Batch, p: Placed, time: number, breath: number): void {
     const { part, body } = p
+    if (body && body.born > 0) {
+      const t = (this.last - body.born) / LAND_MS
+      if (t < 1) {
+        // Dosedne shora a zpomalí. Kreslí se jen hlavní obrázek, světla počkají.
+        if (t > 0) batch.put(part.frame, p.x, p.y - (1 - t) ** 3 * 22, false, Math.min(1, t * 3))
+        return
+      }
+      body.born = 0
+    }
     batch.put(part.phases ? part.phases[Math.floor(time * 4.6) % DOOR_PHASES] : part.frame, p.x, p.y)
     if (part.lit && body && body.glow > 0) batch.put(part.lit, p.x, p.y, false, body.o.kind === 'xray' ? body.glow * breath : body.glow)
   }

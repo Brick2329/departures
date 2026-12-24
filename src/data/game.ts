@@ -43,7 +43,7 @@ export interface GameData {
   beepShare: number
   /** Jak dlouho zdrží rentgen nebo rám ruční prověření, když na ně není zvláštní stanoviště (s). */
   handSeconds: number
-  /** 1 = všechny stavby a společnosti jdou použít hned, bez reputace. Pro testování hry. */
+  /** 1 = všechny stavby a společnosti jdou použít hned, bez reputace. */
   unlockAll: number
   objects: Record<Kind, ObjectDef>
   upgrades: Partial<Record<Kind, Upgrade[]>>
@@ -73,7 +73,7 @@ export const gameData: GameData = {
   shopVisits: 2,
   beepShare: 8,
   handSeconds: 20,
-  unlockAll: 1,
+  unlockAll: 0,
   objects,
   upgrades,
 }

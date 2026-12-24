@@ -278,7 +278,7 @@ export class Sprites {
 }
 
 /** Plocha na obrazovce, do které se díly vejdou, i s cedulemi nad nimi. */
-function areaOf(prims: Prim[]): Area {
+export function areaOf(prims: Prim[]): Area {
   const a: Area = [Infinity, Infinity, -Infinity, -Infinity]
   for (const p of prims) {
     const side = p.flat ? 44 : 2

@@ -118,3 +118,6 @@ export const trayLoop: Placement[] = [
   ...[9, 8, 7, 6, 5].map((x): Placement => ['belt', x, 2, 2]),
   ['belt', 4, 2, 1], ['belt', 4, 3, 1],
 ]
+
+/** Provoz na pozadí hlavního menu. */
+export const demoLine: Placement[] = [...sharedLine, ['shop', 12, 7], ['shop', 12, 10]]

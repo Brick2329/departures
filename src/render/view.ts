@@ -7,7 +7,8 @@ import { areaOf, corners, Ground, landArea, type Area } from './ground.ts'
 import { HALF_H, HALF_W, project } from './iso/iso.ts'
 import { JETWAY } from './iso/objects.ts'
 import { ROAD } from './iso/road.ts'
-import { Scene, type Preview } from './scene.ts'
+import { airlines } from '../data/airlines.ts'
+import { Scene, type Bounds, type Preview } from './scene.ts'
 import { Shapes } from './shapes.ts'
 import { Sprites } from './sprites.ts'
 import { COLORS } from './theme.ts'
@@ -51,6 +52,7 @@ export class View {
   private data!: GameData
   private objects: MapObject[] = []
   private lastFrame = 0
+  private frames = 0
   private awakeTo = 0
   /** Velikost plátna v bodech stránky a kolik bodů displeje na jeden připadá. */
   private width = 1
@@ -60,6 +62,50 @@ export class View {
   private x = 0
   private y = 0
   private scale = 1
+
+  /** Zavolá se před každým snímkem s dobou od minulého (s). */
+  onFrame: (seconds: number) => void = () => {}
+  /** Násobek hustoty bodů. Automatika ho sníží, když snímky nestíhají. */
+  private quality = 1
+  private auto = true
+  private slow = 0
+  private resize = () => {}
+
+  /** V menu je na přípravu obrázků víc času. */
+  eager = false
+
+  /** Připraví lidi a věci všech společností, aby ve hře už nic nezaškubalo. */
+  prepareAll(): void {
+    for (let a = 0; a < airlines.length; a++) this.sprites.prepare(a)
+  }
+
+  setQuality(q: 'auto' | 'full' | 'low'): void {
+    this.auto = q === 'auto'
+    this.slow = 0
+    this.setDensity(q === 'low' ? 0.6 : 1)
+  }
+
+  private setDensity(quality: number): void {
+    if (this.quality === quality) return
+    this.quality = quality
+    this.resize()
+  }
+
+  /**
+   * Pomalé snímky, i když práce hlavního vlákna je málo, znamenají pomalou grafickou kartu.
+   * Pomůže jí míň bodů. Displej s nízkou frekvencí se pozná podle toho, že ani nejrychlejší snímky nejsou kratší.
+   */
+  private watch(): void {
+    if (!this.auto || this.quality <= 0.5 || this.frameTimes.length < 180) return
+    const t = [...this.frameTimes].sort((a, b) => a - b)
+    const display = Math.max(8, t[Math.floor(t.length * 0.05)])
+    const late = t[Math.floor(t.length * 0.6)] > Math.max(20, display * 1.4)
+    this.slow = late ? this.slow + 1 : 0
+    if (this.slow < 3) return
+    this.slow = 0
+    this.frameTimes.length = 0
+    this.setDensity(this.quality * 0.75)
+  }
 
   init(host: HTMLElement): void {
     // Obrázky mají hladké okraje už nakreslené. Vyhlazování celého plátna by na integrované grafice stálo víc než celá hra.
@@ -76,8 +122,8 @@ export class View {
       if (this.data) { this.ground.build(this.data, this.doors()); this.scene.setMap(this.data, this.objects) }
       this.wake()
     })
-    const resize = () => {
-      this.ratio = Math.min(2, window.devicePixelRatio)
+    const resize = this.resize = () => {
+      this.ratio = Math.min(2, window.devicePixelRatio) * this.quality
       this.width = host.clientWidth
       this.height = host.clientHeight
       this.canvas.width = Math.max(1, Math.round(this.width * this.ratio))
@@ -90,7 +136,8 @@ export class View {
     }
     new ResizeObserver(resize).observe(host)
     resize()
-    const loop = () => { this.tick(); requestAnimationFrame(loop) }
+    // Další snímek se objedná předem, chyba v jednom tak hru nezastaví.
+    const loop = () => { requestAnimationFrame(loop); this.tick() }
     requestAnimationFrame(loop)
   }
 
@@ -115,9 +162,11 @@ export class View {
     if (this.lastFrame) {
       this.frameTimes.push(now - this.lastFrame)
       if (this.frameTimes.length > 300) this.frameTimes.shift()
+      if (++this.frames % 60 === 0) this.watch()
+      this.onFrame(Math.min(0.1, (now - this.lastFrame) / 1000))
     }
     this.lastFrame = now
-    this.sprites.work(PREPARE_MS)
+    this.sprites.work(this.eager ? PREPARE_MS * 2 : PREPARE_MS)
     if (now > this.awakeTo) return
     this.render(now)
     this.drawTimes.push(performance.now() - now)
@@ -134,12 +183,34 @@ export class View {
     camera.scale = s * ratio
     camera.width = this.canvas.width
     camera.height = this.canvas.height
-    this.scene.draw(this.batch, now, { left: -this.x / s, top: -this.y / s, right: (this.width - this.x) / s, bottom: (this.height - this.y) / s })
+    this.scene.draw(this.batch, now, this.bounds())
     this.ground.draw(gl, camera)
     this.land.draw(gl, camera)
     this.under.draw(gl, camera)
     this.batch.draw(gl, this.atlas, camera)
     this.over.draw(gl, camera)
+  }
+
+  /** Co je vidět, v bodech světa. */
+  private bounds(): Bounds {
+    const s = this.scale
+    return { left: -this.x / s, top: -this.y / s, right: (this.width - this.x) / s, bottom: (this.height - this.y) / s }
+  }
+
+  /** Jak hlasitě a odkud je slyšet místo na mapě. Mimo obraz zvuk rychle slábne. */
+  hear(x: number, y: number): { gain: number; pan: number } {
+    const px = (this.x + x * this.scale) / this.width
+    const py = (this.y + y * this.scale) / this.height
+    const off = Math.max(0, -px, px - 1, -py, py - 1)
+    return { gain: Math.min(1, 0.35 + this.scale * 0.4) * Math.max(0, 1 - off * 4), pan: (px - 0.5) * 1.3 }
+  }
+
+  /** Ruch v záběru, 0–1. */
+  bustle(): { crowd: number; belts: number } {
+    if (!this.data) return { crowd: 0, belts: 0 }
+    const { people, belts } = this.scene.crowd(this.bounds())
+    const near = Math.min(1, 0.4 + this.scale * 0.35)
+    return { crowd: Math.min(1, Math.sqrt(people / 90)) * near, belts: Math.min(1, Math.sqrt(belts / 120)) * near * 0.6 }
   }
 
   setMap(data: GameData, objects: MapObject[], origin: { x: number; y: number }): void {
@@ -153,6 +224,7 @@ export class View {
     this.origin = origin
     this.data = data
     this.objects = objects
+    this.atlas.reserve(objects.reduce((n, o) => n + (o.kind === 'gate' ? 1 : 0), 0) - 6)
     this.ground.build(data, this.doors())
     this.scene.setMap(data, objects)
     this.wake()
@@ -242,6 +314,7 @@ export class View {
   }
 
   zoom(factor: number, px: number, py: number): void {
+    if (!this.data) return
     const old = this.scale
     const b = this.box()
     // Oddálit jde aspoň tak, aby byla vidět celá mapa.
@@ -255,6 +328,7 @@ export class View {
 
   /** Mapa nesmí z obrazovky zmizet úplně. */
   private clamp(): void {
+    if (!this.data) return
     const b = this.box()
     const s = this.scale
     const { width, height } = this
@@ -265,11 +339,12 @@ export class View {
   }
 
   /** Vycentruje mapu do volné plochy mezi panely. */
-  fit(insets: { left: number; top: number; right: number; bottom: number }): void {
+  fit(insets: { left: number; top: number; right: number; bottom: number }, most = 1.8): void {
+    if (!this.data) return
     const w = Math.max(200, this.width - insets.left - insets.right)
     const h = Math.max(200, this.height - insets.top - insets.bottom)
     const b = this.box()
-    this.scale = Math.max(0.6, Math.min(1.8, Math.min(w / b.w, h / b.h)))
+    this.scale = Math.max(0.6, Math.min(most, Math.min(w / b.w, h / b.h)))
     this.x = insets.left + w / 2 - (b.x + b.w / 2) * this.scale
     this.y = insets.top + h / 2 - (b.y + b.h / 2) * this.scale
     this.wake()

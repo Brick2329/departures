@@ -1,0 +1,118 @@
+/* Obrazovky: hlavní menu, hra a okna. */
+body:not([data-screen='game']) #hud, body:not([data-screen='title']) #title { display: none; }
+
+#loading[hidden] { display: none; }
+#loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; background: #1c2430; color: #f3f5f1; z-index: 5; text-align: center; padding: 24px; }
+#loading h1 { font: 700 44px/1 var(--head); margin: 0; }
+#loading p { margin: 0; max-width: 460px; color: #c6ced8; }
+#loading div { width: 180px; height: 4px; border-radius: 2px; background: #38424f; overflow: hidden; }
+#loading div i { display: block; width: 40%; height: 100%; background: #f2b705; animation: slide 1s infinite alternate ease-in-out; }
+@keyframes slide { to { transform: translateX(150%); } }
+
+#title { position: fixed; inset: 0; pointer-events: none; display: grid; align-content: center; padding: 24px clamp(16px, 4vw, 64px); }
+#title .board { width: min(620px, 100%); background: #1c2430; color: #f3f5f1; border-radius: 12px; padding: clamp(18px, 3vw, 30px); pointer-events: auto; zoom: var(--zoom, 1); }
+#title h1 { font: 700 clamp(40px, 6vw, 68px)/0.95 var(--head); letter-spacing: -0.03em; margin: 0; }
+#title .board > p { margin: 10px 0 22px; color: #c6ced8; font-size: 16px; }
+#title .heads, #title nav button { display: grid; grid-template-columns: 74px 1fr 46px 190px; gap: 12px; align-items: center; }
+#title .heads { font: 12px 'IBM Plex Mono', monospace; color: #a5afbc; padding: 0 10px 6px; }
+#title nav { display: grid; }
+#title nav button { border: 0; border-top: 1px solid #38424f; border-radius: 0; padding: 11px 10px; text-align: left; color: inherit; }
+#title nav button:hover, #title nav button:focus-visible { background: #2b3542; outline: none; }
+#title nav button:hover .name, #title nav button:focus-visible .name { color: #f2b705; }
+#title .foot { position: absolute; right: 16px; bottom: 10px; margin: 0; color: #596473; font-size: 12px; }
+
+.flap { font: 500 16px/1.3 'IBM Plex Mono', monospace; white-space: pre; display: inline-flex; }
+.flap i { font-style: normal; width: 0.62em; text-align: center; }
+.flap.name { font-size: 19px; }
+.flap.note { font-size: 13px; color: #f2b705; }
+
+.dialog { border: 0; padding: 0; background: none; margin: auto; max-width: 100vw; max-height: 100vh; color: var(--text); overflow: visible; }
+.dialog::backdrop { background: rgb(28 36 48 / 0.45); }
+.dialog .card { background: var(--panel); border-radius: 12px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: grid; grid-template-rows: auto 1fr; zoom: var(--zoom, 1); user-select: none; }
+.dialog.pause .card { width: 340px; }
+.dialog header h2 { font-size: 22px; margin: 0; }
+.dialog .card > header { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px 12px 24px; }
+.dialog .close { border-color: transparent; padding: 6px; display: grid; }
+.dialog .body { padding: 0 24px 24px; overflow: auto; }
+.dialog .body > p { margin: 0 0 12px; max-width: 62ch; line-height: 1.5; }
+.dialog h3 { font: 600 15px var(--head); margin: 0 0 8px; }
+.dialog .stack { display: grid; gap: 8px; }
+.dialog .stack button { padding: 10px 14px; text-align: left; font-size: 15px; }
+.dialog button:focus:not(:focus-visible) { outline: none; }
+.dialog .bad { color: var(--jam); }
+.dialog button.main, #loading button { background: var(--text); color: #fff; border-color: var(--text); padding: 9px 16px; font-weight: 500; }
+.dialog button.main:hover { background: #2b3542; }
+#loading button { background: #f2b705; color: #1c2430; }
+
+.segments { display: inline-flex; flex-wrap: wrap; gap: 2px; background: #e9ece7; padding: 3px; border-radius: 8px; }
+.segments button { border-color: transparent; padding: 6px 12px; }
+.field { display: grid; gap: 6px; justify-items: start; margin: 14px 0; }
+.field input[type='text'] { font: 600 18px var(--head); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; width: 260px; background: #fff; color: inherit; user-select: text; }
+.field small, .toggle small { color: var(--muted); display: block; }
+
+.options { display: grid; gap: 22px; }
+.options section { display: grid; gap: 8px; justify-items: start; }
+.options h3 { margin: 0; }
+.slider { display: grid; grid-template-columns: 150px 240px 56px; align-items: center; gap: 12px; }
+.slider input { accent-color: var(--text); width: 100%; }
+.slider output { font-variant-numeric: tabular-nums; }
+.toggle { display: flex; gap: 10px; align-items: start; cursor: pointer; padding: 3px 0; }
+.toggle input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--text); }
+.options .field { margin: 0; }
+
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.modes button { text-align: left; display: grid; align-content: start; gap: 6px; padding: 14px; font-size: 13px; line-height: 1.45; }
+.modes b { font: 600 17px var(--head); }
+.slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+.slots article { border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 8px; align-content: space-between; min-height: 190px; }
+.slots h3 { font-size: 18px; margin: 0; } .slots p { margin: 0; line-height: 1.5; } .slots small { color: var(--muted); }
+.slots .empty { border-style: dashed; place-content: center; color: var(--muted); }
+
+.help { display: grid; gap: 16px; justify-items: start; }
+.help .page { min-height: 380px; }
+.help p { margin: 0 0 12px; line-height: 1.5; max-width: 64ch; }
+.help .steps { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 6px; line-height: 1.45; }
+.help .parts { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.help .parts li { display: grid; grid-template-columns: 84px 1fr; gap: 14px; align-items: center; }
+.help .parts p { margin: 2px 0 0; color: var(--muted); }
+.help .thumb { display: grid; place-items: center; }
+.keys td { padding: 4px 18px 4px 0; vertical-align: top; }
+.keys kbd { display: inline-block; font: 12px 'IBM Plex Mono', monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; margin-right: 4px; background: #fff; }
+
+.overview { display: grid; gap: 22px; }
+.overview .rank { margin: 0; } .overview .rank b { font: 600 17px var(--head); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 12px; }
+.tiles div { display: grid; gap: 2px; } .tiles small { color: var(--muted); } .tiles b { font: 600 19px var(--head); font-variant-numeric: tabular-nums; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.chart { margin: 0; } .chart figcaption { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; } .chart output { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bars { display: flex; gap: 2px; height: 120px; border-bottom: 1px solid var(--object); margin-bottom: 18px; }
+.bars > div { flex: 1; max-width: 34px; display: grid; position: relative; outline-offset: 2px; }
+.bars span { display: flex; align-items: end; justify-content: center; }
+.bars i { width: min(100%, 22px); background: #8a95a3; border-radius: 4px 4px 0 0; }
+.bars i.now, .bars > div:hover i { background: #1c2430; }
+.bars small { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-size: 10px; color: var(--muted); padding-top: 3px; white-space: nowrap; }
+.bars > div:nth-last-child(even):not(:hover) small { visibility: hidden; }
+.overview table { border-collapse: collapse; width: 100%; margin-top: 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.overview th { text-align: right; font-weight: 500; color: var(--muted); } .overview td { text-align: right; border-top: 1px solid var(--line); padding: 4px 0; }
+.overview th:first-child, .overview td:first-child { text-align: left; }
+.fleet { display: flex; flex-wrap: wrap; gap: 8px 22px; } .fleet span { display: flex; align-items: center; gap: 7px; }
+.goals { list-style: none; margin: 0; padding: 0; counter-reset: g; }
+.goals li { counter-increment: g; display: grid; grid-template-columns: 26px 170px 1fr auto; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--muted); align-items: center; }
+.goals li::before { content: counter(g); font: 12px 'IBM Plex Mono', monospace; }
+.goals li.done::before { content: '✓'; color: var(--good); font-weight: 700; font-size: 15px; }
+.goals li.done b, .goals li.now b { color: var(--text); } .goals li.now { background: #fdf3cf; }
+.goals em { font-style: normal; font-variant-numeric: tabular-nums; }
+.medal { width: 92px; height: 92px; border-radius: 50%; background: #1c2430; color: #f2b705; display: grid; place-items: center; margin: 4px 0 16px; }
+
+#floats { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#floats b { position: absolute; font: 700 22px var(--head); color: #1c2430; background: #f2b705; border-radius: 6px; padding: 3px 10px; transform: translate(-50%, 0); animation: rise 2.4s ease-out forwards; white-space: nowrap; }
+@keyframes rise { 0% { opacity: 0; transform: translate(-50%, 12px); } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -64px); } }
+#fps { position: fixed; left: 12px; bottom: 12px; font: 12px 'IBM Plex Mono', monospace; background: var(--text); color: #fff; border-radius: 4px; padding: 2px 7px; }
+body[data-paused][data-screen='game'] #top .speeds button:first-child { background: var(--queue); color: var(--text); border-color: var(--queue); }
+
+@media (max-width: 760px) {
+  #title .heads, #title nav button { grid-template-columns: 58px 1fr; } #title .heads span:nth-child(n + 3), #title nav .flap:nth-child(n + 3) { display: none; }
+  .modes, .slots, .charts { grid-template-columns: 1fr; } .slots article { min-height: 0; }
+  .slider { grid-template-columns: 110px 1fr 50px; } .goals li { grid-template-columns: 26px 1fr auto; } .goals li span { grid-column: 2 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { #loading i, #goal .bar i { animation: none; transition: none; } }
